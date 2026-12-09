@@ -10,6 +10,9 @@ on:
     branches:
       - develop
 
+permissions:
+  contents: read
+
 jobs:
   variables:
     uses: ./.github/workflows/variables.yml
@@ -17,10 +20,13 @@ jobs:
   build:
     uses: ./.github/workflows/build.yml
 
+  frontend:
+    uses: ./.github/workflows/frontend.yml
+
   test:
     needs: build          # solo prueba si el build paso
     uses: ./.github/workflows/test.yml
 
   deploy:
-    needs: test           # solo publica si las pruebas pasaron
+    needs: [variables, test, frontend]
     uses: ./.github/workflows/deploy.yml

@@ -1,0 +1,39 @@
+namespace TAHI_BancoSangre.Aplicacion;
+
+public sealed class EntradaInvalida(string campo, string mensaje) : Exception(mensaje)
+{
+    public string Campo { get; } = campo;
+}
+
+internal static class Entrada
+{
+    public static Guid Uid(Guid valor, string campo)
+    {
+        if (valor == Guid.Empty)
+        {
+            throw new EntradaInvalida(campo, "Proporciona un UID válido.");
+        }
+
+        return valor;
+    }
+
+    public static string Texto(string? valor, string campo, int maximo = 128)
+    {
+        var texto = valor?.Trim();
+        if (string.IsNullOrEmpty(texto) || texto.Length > maximo)
+        {
+            throw new EntradaInvalida(campo, $"Captura un valor de 1 a {maximo} caracteres.");
+        }
+
+        return texto;
+    }
+}
+
+public enum EstadoRegistro
+{
+    Creado,
+    Existente,
+    Conflicto
+}
+
+public sealed record Registro<T>(EstadoRegistro Estado, T Dato);

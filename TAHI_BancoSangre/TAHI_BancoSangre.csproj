@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TAHI_BancoSangre.Aplicacion\TAHI_BancoSangre.Aplicacion.csproj" />
+    <ProjectReference Include="..\TAHI_BancoSangre.Dominio\TAHI_BancoSangre.Dominio.csproj" />
+    <ProjectReference Include="..\TAHI_BancoSangre.Infraestructura\TAHI_BancoSangre.Infraestructura.csproj" />
+  </ItemGroup>
+
+</Project>

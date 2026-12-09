@@ -1,0 +1,14 @@
+<main>
+  <h1>Banco de Sangre</h1>
+  <section aria-labelledby="estado-api">
+    <h2 id="estado-api">Estado de la API</h2>
+    <p role="status">
+      @switch (estado()) {
+        @case ('consultando') { Consultando el servicio… }
+        @case ('operativa') { API operativa. }
+        @default { No se pudo consultar la API. }
+      }
+    </p>
+  </section>
+  <router-outlet />
+</main>

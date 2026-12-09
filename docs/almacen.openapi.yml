@@ -1,0 +1,146 @@
+openapi: "3.1.1"
+info:
+  title: "Consulta de insumos a Almacén"
+  version: "0.1.0"
+  description: "Propuesta de contrato de salida del CU-39. Almacén es responsable de confirmar la ruta, su catálogo y la autenticación."
+security:
+  -
+    ServicioBearer: []
+tags:
+  -
+    name: "Insumos"
+paths:
+  "/api/v1/insumos/{insumoId}/disponibilidad":
+    get:
+      operationId: "consultarInsumo"
+      tags:
+        - "Insumos"
+      summary: "CU-39 Consultar disponibilidad de un insumo"
+      parameters:
+        -
+          name: "insumoId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+      responses:
+        "200":
+          description: "Existencia confirmada, que puede ser cero."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/DisponibilidadInsumo"
+              example:
+                insumoId: "BOLSA-EJEMPLO-01"
+                disponibles: 0
+                unidadMedida: "pieza"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+components:
+  securitySchemes:
+    ServicioBearer:
+      type: "http"
+      scheme: "bearer"
+      description: "Autenticación de servicio propuesta. El emisor de credenciales y la asignación de permisos deben acordarse."
+  schemas:
+    Problema:
+      type: "object"
+      required:
+        - "status"
+        - "title"
+        - "codigo"
+      properties:
+        status:
+          type: "integer"
+          minimum: 400
+          maximum: 599
+        title:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        codigo:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        detail:
+          type: "string"
+        traceId:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+    DisponibilidadInsumo:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "insumoId"
+        - "disponibles"
+      properties:
+        insumoId:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        disponibles:
+          type: "number"
+          minimum: 0
+        unidadMedida:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        actualizadoEn:
+          type: "string"
+          format: "date-time"
+  responses:
+    DatosInvalidos:
+      description: "Datos inválidos o campos obligatorios ausentes."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    SinAutenticacion:
+      description: "Credenciales ausentes o inválidas."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    SinPermiso:
+      description: "El cliente no está autorizado para realizar esta operación."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    NoEncontrado:
+      description: "El recurso no existe o no es visible para el servicio autenticado."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    Limite:
+      description: "Se alcanzó el límite de solicitudes."
+      headers:
+        Retry-After:
+          description: "Segundos de espera si el servidor puede determinarlos."
+          schema:
+            type: "integer"
+            minimum: 0
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    Indisponible:
+      description: "La dependencia necesaria para responder está temporalmente indisponible."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"

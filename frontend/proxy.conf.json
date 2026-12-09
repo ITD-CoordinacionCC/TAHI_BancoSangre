@@ -1,0 +1,5 @@
+{
+  "/api/estado": {
+    "target": "http://localhost:5080"
+  }
+}

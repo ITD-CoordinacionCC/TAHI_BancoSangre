@@ -1,0 +1,790 @@
+openapi: "3.1.1"
+info:
+  title: "Integración de Banco de Sangre"
+  version: "0.1.0"
+  description: "Contrato de fase 1 para revisión con Urgencias, Quirófano y Piso Hospitalario. Las operaciones aquí descritas son propuestas."
+security:
+  -
+    ServicioBearer: []
+tags:
+  -
+    name: "Inventario"
+  -
+    name: "Solicitudes"
+  -
+    name: "Entregas"
+  -
+    name: "Hemovigilancia"
+paths:
+  "/api/v1/disponibilidad":
+    get:
+      operationId: "consultarDisponibilidad"
+      tags:
+        - "Inventario"
+      summary: "CU-20 Consultar disponibilidad vigente"
+      description: "Consulta el conteo al momento de responder. La consulta conserva las reservas existentes."
+      parameters:
+        -
+          name: "componente"
+          in: "query"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+      responses:
+        "200":
+          description: "Conteo vigente, que puede ser cero."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Disponibilidad"
+              example:
+                componente: "ERITROCITOS"
+                disponibles: 1
+                consultadoEn: "2026-12-09T15:00:00Z"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/solicitudes":
+    post:
+      operationId: "crearSolicitud"
+      tags:
+        - "Solicitudes"
+      summary: "CU-21 y CU-41 Registrar solicitud inicial"
+      description: "Admite solicitudes ordinarias o urgentes con la prioridad acordada. El UID de solicitud se interpreta dentro del módulo autenticado."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/NuevaSolicitud"
+            example:
+              uidSolicitudOrigen: "20000000-0000-4000-8000-000000000001"
+              uidPaciente: "30000000-0000-4000-8000-000000000001"
+              componente: "ERITROCITOS"
+              cantidad: 2
+              prioridad: "URGENTE"
+              uidTriage: "40000000-0000-4000-8000-000000000001"
+      responses:
+        "200":
+          description: "Reenvío idéntico, con el folio original."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseSolicitud"
+              example:
+                folio: "SOL-1043"
+                estado: "recibida"
+        "201":
+          description: "Solicitud registrada."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseSolicitud"
+              example:
+                folio: "SOL-1043"
+                estado: "recibida"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/solicitudes/{folio}/adicionales":
+    post:
+      operationId: "registrarAdicional"
+      tags:
+        - "Solicitudes"
+      summary: "CU-41 Registrar un pedido complementario"
+      description: "Hereda el UID del paciente del folio original. Usa un UID de solicitud propio y conserva las entregas previas."
+      parameters:
+        -
+          name: "folio"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/NuevaSolicitudAdicional"
+            example:
+              uidSolicitudOrigen: "20000000-0000-4000-8000-000000000002"
+              componente: "ERITROCITOS"
+              cantidad: 2
+              prioridad: "URGENTE"
+      responses:
+        "200":
+          description: "Reenvío idéntico, con el folio del adicional existente."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseAdicional"
+              example:
+                folio: "SOL-1044"
+                folioOriginal: "SOL-1043"
+                estado: "recibida"
+        "201":
+          description: "Adicional registrado."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseAdicional"
+              example:
+                folio: "SOL-1044"
+                folioOriginal: "SOL-1043"
+                estado: "recibida"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/solicitudes/{folio}":
+    get:
+      operationId: "consultarSolicitud"
+      tags:
+        - "Solicitudes"
+      summary: "CU-22 Consultar estado y saldo de una solicitud"
+      parameters:
+        -
+          name: "folio"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+      responses:
+        "200":
+          description: "Estado y cantidades de este folio."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/EstadoSolicitud"
+              example:
+                folio: "SOL-1044"
+                folioOriginal: "SOL-1043"
+                estado: "en_revision"
+                solicitadas: 2
+                reservadas: 1
+                entregadas: 0
+                pendientesDeEntrega: 2
+                canceladas: 0
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/entregas/{folioEntrega}":
+    get:
+      operationId: "consultarEntrega"
+      tags:
+        - "Entregas"
+      summary: "CU-27 Consultar el detalle autorizado de una entrega"
+      parameters:
+        -
+          name: "folioEntrega"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+      responses:
+        "200":
+          description: "Detalle de la salida registrada."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Entrega"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/entregas/{folioEntrega}/recepciones":
+    post:
+      operationId: "confirmarRecepcion"
+      tags:
+        - "Entregas"
+      summary: "CU-28 Confirmar recepción"
+      description: "Operación sujeta a confirmar con el servicio receptor. Una diferencia queda registrada para seguimiento."
+      parameters:
+        -
+          name: "folioEntrega"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Recepcion"
+      responses:
+        "200":
+          description: "Reenvío idéntico."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "201":
+          description: "Confirmación registrada."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/entregas/{folioEntrega}/unidades/{unidadUid}/destinos":
+    post:
+      operationId: "informarDestino"
+      tags:
+        - "Entregas"
+      summary: "CU-29 Informar el uso o destino de una unidad"
+      description: "El servicio receptor informa el destino. El catálogo de destinos y el responsable requieren acuerdo."
+      parameters:
+        -
+          name: "folioEntrega"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+        -
+          name: "unidadUid"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Destino"
+      responses:
+        "200":
+          description: "Reenvío idéntico."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "201":
+          description: "Destino informado registrado."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/entregas/{folioEntrega}/unidades/{unidadUid}/devoluciones":
+    post:
+      operationId: "solicitarDevolucion"
+      tags:
+        - "Entregas"
+      summary: "CU-30 Solicitar devolución de una unidad"
+      description: "Registra la intención de devolver. La recepción física se registra en Banco de Sangre. El iniciador externo queda por confirmar."
+      parameters:
+        -
+          name: "folioEntrega"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+        -
+          name: "unidadUid"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Devolucion"
+      responses:
+        "200":
+          description: "Reenvío idéntico."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "201":
+          description: "Devolución solicitada."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/reportes-eventos":
+    post:
+      operationId: "reportarEvento"
+      tags:
+        - "Hemovigilancia"
+      summary: "CU-32 Reportar un posible evento adverso"
+      description: "El contenido mínimo y el manejo de referencias incompletas se acuerdan con los servicios receptores."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ReporteEvento"
+      responses:
+        "200":
+          description: "Reenvío idéntico."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "201":
+          description: "Reporte recibido."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+components:
+  securitySchemes:
+    ServicioBearer:
+      type: "http"
+      scheme: "bearer"
+      description: "Autenticación de servicio propuesta. El emisor de credenciales y la asignación de permisos deben acordarse."
+  schemas:
+    Problema:
+      type: "object"
+      required:
+        - "status"
+        - "title"
+        - "codigo"
+      properties:
+        status:
+          type: "integer"
+          minimum: 400
+          maximum: 599
+        title:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        codigo:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        detail:
+          type: "string"
+        traceId:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+    Disponibilidad:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "componente"
+        - "disponibles"
+        - "consultadoEn"
+      properties:
+        componente:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        disponibles:
+          type: "integer"
+          minimum: 0
+        consultadoEn:
+          type: "string"
+          format: "date-time"
+    NuevaSolicitud:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "uidSolicitudOrigen"
+        - "uidPaciente"
+        - "componente"
+        - "cantidad"
+        - "prioridad"
+      properties:
+        uidSolicitudOrigen:
+          type: "string"
+          format: "uuid"
+        componente:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        cantidad:
+          type: "integer"
+          minimum: 1
+        prioridad:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        uidPaciente:
+          type: "string"
+          format: "uuid"
+        uidTriage:
+          type: "string"
+          format: "uuid"
+    NuevaSolicitudAdicional:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "uidSolicitudOrigen"
+        - "componente"
+        - "cantidad"
+        - "prioridad"
+      properties:
+        uidSolicitudOrigen:
+          type: "string"
+          format: "uuid"
+        componente:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        cantidad:
+          type: "integer"
+          minimum: 1
+        prioridad:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+    AcuseSolicitud:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "folio"
+        - "estado"
+      properties:
+        folio:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        estado:
+          const: "recibida"
+    AcuseAdicional:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "folio"
+        - "folioOriginal"
+        - "estado"
+      properties:
+        folio:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        folioOriginal:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        estado:
+          const: "recibida"
+    EstadoSolicitud:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "folio"
+        - "estado"
+        - "solicitadas"
+        - "reservadas"
+        - "entregadas"
+        - "pendientesDeEntrega"
+        - "canceladas"
+      properties:
+        folio:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        folioOriginal:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        estado:
+          type: "string"
+          enum:
+            - "recibida"
+            - "en_revision"
+            - "requiere_correccion"
+            - "rechazada"
+            - "en_atencion"
+            - "entregada"
+            - "cancelada"
+          description: "Catálogo propuesto. Los saldos indican avance parcial."
+        solicitadas:
+          type: "integer"
+          minimum: 1
+        reservadas:
+          type: "integer"
+          minimum: 0
+          description: "Unidades con reserva activa. Son parte de las pendientes de entrega."
+        entregadas:
+          type: "integer"
+          minimum: 0
+        pendientesDeEntrega:
+          type: "integer"
+          minimum: 0
+          description: "Cantidad solicitada menos entregada y cancelada. En una solicitud rechazada se reporta cero."
+        canceladas:
+          type: "integer"
+          minimum: 0
+        motivo:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+    Entrega:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "folioEntrega"
+        - "folioSolicitud"
+        - "unidades"
+      properties:
+        folioEntrega:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        folioSolicitud:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        unidades:
+          type: "array"
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: "string"
+            format: "uuid"
+    Recepcion:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "idOperacionOrigen"
+        - "unidadesRecibidas"
+      properties:
+        idOperacionOrigen:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        unidadesRecibidas:
+          type: "array"
+          uniqueItems: true
+          items:
+            type: "string"
+            format: "uuid"
+        observacion:
+          type: "string"
+          maxLength: 500
+    Destino:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "idOperacionOrigen"
+        - "destino"
+        - "informadoEn"
+      properties:
+        idOperacionOrigen:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        destino:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        informadoEn:
+          type: "string"
+          format: "date-time"
+    Devolucion:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "idOperacionOrigen"
+        - "motivo"
+      properties:
+        idOperacionOrigen:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        motivo:
+          type: "string"
+          minLength: 1
+          maxLength: 500
+    ReporteEvento:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "idOperacionOrigen"
+        - "descripcion"
+      properties:
+        idOperacionOrigen:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        folioEntrega:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        folioSolicitud:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        unidadUid:
+          type: "string"
+          format: "uuid"
+        uidPaciente:
+          type: "string"
+          format: "uuid"
+        descripcion:
+          type: "string"
+          minLength: 1
+          maxLength: 2000
+    AcuseOperacion:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "idRegistro"
+      properties:
+        idRegistro:
+          type: "string"
+          format: "uuid"
+  responses:
+    DatosInvalidos:
+      description: "Datos inválidos o campos obligatorios ausentes."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    SinAutenticacion:
+      description: "Credenciales ausentes o inválidas."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    SinPermiso:
+      description: "El cliente no está autorizado para realizar esta operación."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    NoEncontrado:
+      description: "El recurso no existe o no es visible para el servicio autenticado."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    Conflicto:
+      description: "El estado o los identificadores de la operación entran en conflicto con el registro existente."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    Limite:
+      description: "Se alcanzó el límite de solicitudes."
+      headers:
+        Retry-After:
+          description: "Segundos de espera si el servidor puede determinarlos."
+          schema:
+            type: "integer"
+            minimum: 0
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    Indisponible:
+      description: "La dependencia necesaria para responder está temporalmente indisponible."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
