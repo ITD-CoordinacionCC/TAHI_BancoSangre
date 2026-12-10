@@ -90,6 +90,13 @@ public sealed partial class ApiDemostracionTests
         Assert.Equal(HttpStatusCode.NotFound, consultaAjena.StatusCode);
         await ValidarSaldo(cliente, folio, 0, 1, 0);
         await ValidarSaldo(cliente, original, 0, 0, 1);
+        using var estadoAdicional = await Llamar(cliente, HttpMethod.Get, $"{ApiDemo}/solicitudes/{folio}", Quirofano);
+        var estado = (await estadoAdicional.Content.ReadFromJsonAsync<EstadoSolicitud>())!;
+        var entregaAsociada = Assert.Single(estado.Entregas!);
+        Assert.Equal(detalle.GetProperty("folioEntrega").GetString(), entregaAsociada.FolioEntrega);
+        Assert.Equal(reemplazo, Assert.Single(entregaAsociada.Unidades));
+        using var estadoOriginal = await Llamar(cliente, HttpMethod.Get, $"{ApiDemo}/solicitudes/{original}", Quirofano);
+        Assert.Empty((await estadoOriginal.Content.ReadFromJsonAsync<EstadoSolicitud>())!.Entregas!);
         Assert.Equal(0, await Disponibles(cliente));
     }
 

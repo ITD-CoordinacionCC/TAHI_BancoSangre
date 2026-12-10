@@ -6,6 +6,20 @@ public interface IDevoluciones
 {
     Task<Registro<Guid>> SolicitarAsync(string modulo, Guid entrega, Guid unidad, Guid origen, string motivo, CancellationToken token);
     Task<bool> RecibirAsync(Guid devolucion, Guid operacion, string condicion, CancellationToken token);
+    Task<DetalleDevolucion?> ConsultarAsync(Guid devolucion, CancellationToken token);
+}
+
+public sealed record DetalleDevolucion(Guid Uid, string FolioEntrega, Guid UnidadUid, string Estado,
+    string Motivo, DateTime SolicitadaEn, DateTime? RecibidaEn, Guid? RecibidaPorUid, string? CondicionObservada,
+    DateTime? ResueltaEn, Guid? ResueltaPorUid, string? CodigoResolucion);
+
+public sealed record ConsultarDevolucion(Guid Devolucion) : IRequest<DetalleDevolucion?>;
+
+public sealed class ConsultarDevolucionHandler(IDevoluciones devoluciones)
+    : IRequestHandler<ConsultarDevolucion, DetalleDevolucion?>
+{
+    public Task<DetalleDevolucion?> Handle(ConsultarDevolucion request, CancellationToken cancellationToken) =>
+        devoluciones.ConsultarAsync(Entrada.Uid(request.Devolucion, "devolucion"), cancellationToken);
 }
 
 public sealed record SolicitarDevolucion(string Modulo, string FolioEntrega, Guid Unidad, Guid IdOperacionOrigen, string? Motivo)

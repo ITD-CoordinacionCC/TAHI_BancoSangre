@@ -467,7 +467,16 @@ EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion
     EjecutarSql "IF EXISTS (SELECT 1 FROM inv.vw_AvailableBloodUnit WHERE UnitUid='$unidadDevuelta') THROW 51927,'Devolución disponible antes de liberar',1;"
     $destinoEnDevolucion = @{ idOperacionOrigen = [Guid]::NewGuid(); destino = 'TRANSFUNDIDA'; informadoEn = [DateTimeOffset]::UtcNow.ToString('o') }
     Enviar "entregas/ENT-$folioDeEntrega/unidades/$unidadDevuelta/destinos" $destinoEnDevolucion 409 'quirofano' | Out-Null
-    'Verificados: solicitud y recepción en revisión de devolución, pertenencia, reintentos y exclusión de disponibilidad.'
+    $rutaDetalleDevolucion = "$uri/api/demo/devoluciones/$($solicitada.idRegistro)"
+    $detalleDevolucion = Invoke-RestMethod $rutaDetalleDevolucion -Headers @{ 'X-Servicio-Simulado' = 'banco-sangre' }
+    if ($detalleDevolucion.estado -ne 'recibida_en_revision' -or [string]$detalleDevolucion.unidadUid -ne [string]$unidadDevuelta -or
+        $detalleDevolucion.folioEntrega -ne "ENT-$folioDeEntrega" -or $detalleDevolucion.condicionObservada -ne $datosRecepcion.condicion -or
+        -not $detalleDevolucion.recibidaPorUid -or -not $detalleDevolucion.recibidaEn -or $detalleDevolucion.resueltaEn) {
+        throw 'El detalle de devolución no conserva la trazabilidad de la recepción en revisión.'
+    }
+    $detalleAjeno = Invoke-WebRequest $rutaDetalleDevolucion -Headers @{ 'X-Servicio-Simulado' = 'quirofano' } -SkipHttpErrorCheck
+    if ($detalleAjeno.StatusCode -ne 401) { throw 'El módulo receptor accedió al detalle interno de la devolución.' }
+    'Verificados: recepción en revisión de devolución, trazabilidad, pertenencia, reintentos y exclusión de disponibilidad.'
     $unidadUsada = [Guid]::NewGuid()
     $origenSolicitudUso = [Guid]::NewGuid()
     $origenEntregaUso = [Guid]::NewGuid()
@@ -503,7 +512,13 @@ EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion
     'Verificados: destino TRANSFUNDIDA, pertenencia, reintentos y rechazo de devolución posterior.'
     $solicitudUso = (EjecutarSql "SET NOCOUNT ON; SELECT LOWER(REPLACE(CONVERT(varchar(36),RequestUid),'-','')) FROM req.HospitalRequest WHERE SourceRequestUid='$origenSolicitudUso';" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[0-9a-f]{32}$' } | Select-Object -First 1)
     if (-not $solicitudUso) { throw 'No se encontró la solicitud de prueba.' }
-    $rutaEntregas = "$uri/api/demo/solicitudes/SOL-$solicitudUso/entregas"
+    $rutaSolicitudUso = "$uri/api/demo/solicitudes/SOL-$solicitudUso"
+    $consultaSolicitudUso = Invoke-RestMethod $rutaSolicitudUso -Headers @{ 'X-Servicio-Simulado' = 'quirofano' }
+    if ($consultaSolicitudUso.entregas.Count -ne 1 -or $consultaSolicitudUso.entregas[0].folioEntrega -ne "ENT-$folioUso" -or
+        [string]$consultaSolicitudUso.entregas[0].unidades[0] -ne [string]$unidadUsada -or $consultaSolicitudUso.pendientesDeEntrega -ne 0) {
+        throw 'La consulta por folio no presentó el saldo y las referencias de entrega.'
+    }
+    $rutaEntregas = "$rutaSolicitudUso/entregas"
     $respuestaEntregas = Invoke-RestMethod $rutaEntregas -Headers @{ 'X-Servicio-Simulado' = 'quirofano' }
     $entregasConsulta = @($respuestaEntregas | ForEach-Object { $_ })
     if ($entregasConsulta.Count -ne 1 -or $entregasConsulta[0].folioEntrega -ne "ENT-$folioUso" -or

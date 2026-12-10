@@ -33,6 +33,12 @@ internal static partial class EndpointsDemostracion
                 _ => Results.Problem(statusCode: 409, title: "El identificador ya se utilizó con otros datos.")
             };
         });
+        demo.MapGet("/devoluciones/{uid:guid}", async (Guid uid, HttpContext contexto, ISender sender, CancellationToken token) =>
+        {
+            if (!EsOperadorBanco(contexto)) return ModuloRequerido();
+            var detalle = await sender.Send(new ConsultarDevolucion(uid), token);
+            return detalle is null ? Results.NotFound() : Results.Ok(detalle);
+        });
         demo.MapPost("/devoluciones/{uid:guid}/recepcion", async (Guid uid, DatosRecepcion datos,
             HttpContext contexto, ISender sender, CancellationToken token) =>
         {

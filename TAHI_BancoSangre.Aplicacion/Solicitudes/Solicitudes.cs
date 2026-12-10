@@ -1,5 +1,6 @@
 using MediatR;
 using System.Text.Json.Serialization;
+using TAHI_BancoSangre.Aplicacion.Suministro;
 
 namespace TAHI_BancoSangre.Aplicacion.Solicitudes;
 
@@ -30,7 +31,11 @@ public sealed record EstadoSolicitud(
     int Entregadas,
     int PendientesDeEntrega,
     int Canceladas,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FolioOriginal = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FolioOriginal = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<EntregaSuministro>? Entregas { get; init; }
+}
 
 public interface ISolicitudes
 {
@@ -58,7 +63,7 @@ public sealed class RecibirSolicitudHandler(ISolicitudes solicitudes)
             Entrada.Uid(datos.UidPaciente, "uidPaciente"),
             Entrada.Texto(datos.Componente, "componente").ToUpperInvariant(),
             cantidad,
-            Entrada.Texto(datos.Prioridad, "prioridad").ToUpperInvariant(),
+            PrioridadSolicitud.Validar(datos.Prioridad),
             datos.UidTriage is null ? null : Entrada.Uid(datos.UidTriage.Value, "uidTriage"));
         return solicitudes.RegistrarAsync(request.Modulo, solicitud, cancellationToken);
     }
@@ -75,9 +80,20 @@ public sealed class RecibirAdicionalHandler(ISolicitudes solicitudes)
             Entrada.Uid(datos.UidSolicitudOrigen, "uidSolicitudOrigen"),
             Entrada.Texto(datos.Componente, "componente").ToUpperInvariant(),
             Entrada.CantidadPositiva(datos.Cantidad),
-            Entrada.Texto(datos.Prioridad, "prioridad").ToUpperInvariant());
+            PrioridadSolicitud.Validar(datos.Prioridad));
         return solicitudes.RegistrarAdicionalAsync(request.Modulo,
             Entrada.Texto(request.FolioOriginal, "folio"), solicitud, cancellationToken);
+    }
+}
+
+internal static class PrioridadSolicitud
+{
+    public static string Validar(string? entrada)
+    {
+        var prioridad = Entrada.Texto(entrada, "prioridad").ToUpperInvariant();
+        return prioridad is "NORMAL" or "URGENTE"
+            ? prioridad
+            : throw new EntradaInvalida("prioridad", "Usa NORMAL o URGENTE.");
     }
 }
 

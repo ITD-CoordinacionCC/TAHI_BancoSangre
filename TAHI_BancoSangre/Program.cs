@@ -27,8 +27,8 @@ public static class AplicacionWeb
         typeof(BloquearComponenteHandler), typeof(LiberarComponenteHandler), typeof(ReportarEventoAdversoHandler),
         typeof(RegistrarSeguimientoAdversoHandler), typeof(CerrarEventoAdversoHandler),
         typeof(ConsultarRevisionInventarioHandler), typeof(IngresarUnidadSqlHandler), typeof(CancelarSolicitudHandler),
-        typeof(SolicitarDevolucionHandler), typeof(RecibirDevolucionHandler), typeof(ConsultarColaSolicitudesHandler),
-        typeof(ReportarTransfusionHandler), typeof(ConsultarConsumoHandler), typeof(ConsultarEntregasSolicitudHandler),
+        typeof(SolicitarDevolucionHandler), typeof(RecibirDevolucionHandler), typeof(ConsultarDevolucionHandler), typeof(ConsultarColaSolicitudesHandler),
+        typeof(ReportarTransfusionHandler), typeof(ConsultarConsumoHandler),
         typeof(RegistrarIncidenciaConservacionHandler), typeof(RegistrarObservacionContingenciaHandler),
         typeof(ConsultarIncidenciaConservacionHandler), typeof(ConsultarDemandaHandler)
     ];
@@ -79,7 +79,6 @@ public static class AplicacionWeb
                 builder.Services.AddScoped<IColaSolicitudes>(_ => new ColaSolicitudesSqlServer(primaria!));
                 builder.Services.AddScoped<IDestinosEntrega>(_ => new DestinosEntregaSqlServer(primaria!, operador));
                 builder.Services.AddScoped<IConsumoModulos>(_ => new ConsumoModulosSqlServer(primaria!));
-                builder.Services.AddScoped<IEntregasSolicitud>(_ => new EntregasSolicitudSqlServer(primaria!));
                 builder.Services.AddScoped<IEstadisticasDonadores>(
                     _ => new EstadisticasDonadoresSqlServer(string.IsNullOrWhiteSpace(replica) ? primaria! : replica));
             }

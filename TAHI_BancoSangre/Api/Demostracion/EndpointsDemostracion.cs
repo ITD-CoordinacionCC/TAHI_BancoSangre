@@ -85,12 +85,6 @@ internal static partial class EndpointsDemostracion
                 ISender sender, CancellationToken token) => EsOperadorBanco(contexto)
                     ? Results.Ok(await sender.Send(new ConsultarConsumo(desde, hasta), token))
                     : ModuloRequerido());
-            demo.MapGet("/solicitudes/{folio}/entregas", async (string folio, HttpContext contexto, ISender sender, CancellationToken token) =>
-            {
-                if (ObtenerModulo(contexto) is not { } modulo) return ModuloRequerido();
-                var entregas = await sender.Send(new ConsultarEntregasSolicitud(modulo, folio), token);
-                return entregas is null ? Results.NotFound() : Results.Ok(entregas);
-            });
             MapearHemovigilancia(demo);
             MapearProcesamiento(demo);
             demo.MapGet("/inventario/demanda", async (DateTimeOffset desde, DateTimeOffset hasta,
@@ -207,6 +201,13 @@ internal static partial class EndpointsDemostracion
 
             var solicitud = await sender.Send(new ConsultarSolicitud(modulo, folio), token);
             return solicitud is null ? Results.NotFound() : Results.Ok(solicitud);
+        });
+
+        demo.MapGet("/solicitudes/{folio}/entregas", async (string folio, HttpContext contexto, ISender sender, CancellationToken token) =>
+        {
+            if (ObtenerModulo(contexto) is not { } modulo) return ModuloRequerido();
+            var entregas = await sender.Send(new ConsultarEntregasSolicitud(modulo, folio), token);
+            return entregas is null ? Results.NotFound() : Results.Ok(entregas);
         });
 
         MapearSuministro(demo);

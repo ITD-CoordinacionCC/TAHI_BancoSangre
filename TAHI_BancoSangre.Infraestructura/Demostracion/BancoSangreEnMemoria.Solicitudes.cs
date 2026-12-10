@@ -36,7 +36,11 @@ public sealed partial class BancoSangreEnMemoria
         lock (puerta)
         {
             return porFolio.TryGetValue(folio, out var solicitud) && solicitud.Modulo == modulo
-                ? solicitud.Estado : null;
+                ? solicitud.Estado with
+                {
+                    Entregas = entregasPorFolio.Values.Where(entrega => entrega.FolioSolicitud == folio).ToArray()
+                }
+                : null;
         }
     }
 

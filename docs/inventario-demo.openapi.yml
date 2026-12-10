@@ -118,7 +118,7 @@ paths:
   /api/demo/solicitudes/{folio}/entregas:
     get:
       summary: Consultar las entregas de una solicitud
-      description: Ruta propuesta para pruebas locales; limita el resultado al módulo simulado propietario.
+      description: Devuelve la misma lista de entregas que la consulta de estado por folio para el módulo propietario.
       parameters:
         - {name: folio, in: path, required: true, schema: {type: string}}
         - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, enum: [urgencias, quirofano, piso-hospitalario]}}
@@ -166,6 +166,19 @@ paths:
         '401': {description: Falta el módulo simulado.}
         '404': {description: Entrega o unidad no encontrada para el módulo.}
         '409': {description: Conflicto de datos o unidad no admisible.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/devoluciones/{uid}:
+    get:
+      summary: Consultar el seguimiento interno de una devolución (CU-31)
+      description: Disponible con SQL Server y operador simulado. Incluye motivo, recepción y resolución cuando esté registrada.
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      responses:
+        '200': {description: Detalle y estado de la devolución.}
+        '400': {description: UID inválido.}
+        '401': {description: Falta el operador simulado.}
+        '404': {description: Devolución inexistente.}
         '503': {description: Base de datos no disponible.}
   /api/demo/devoluciones/{uid}/recepcion:
     post:
@@ -682,13 +695,17 @@ components:
       required: [folio, estado, solicitadas, reservadas, entregadas, pendientesDeEntrega, canceladas]
       properties:
         folio: {type: string, minLength: 1, maxLength: 128}
-        estado: {type: string, enum: [recibida, en_atencion, entregada]}
+        estado: {type: string, enum: [recibida, en_revision, requiere_correccion, en_atencion, entregada, rechazada, cancelada]}
         solicitadas: {type: integer, minimum: 1}
         reservadas: {type: integer, minimum: 0}
         entregadas: {type: integer, minimum: 0}
         pendientesDeEntrega: {type: integer, minimum: 0}
         canceladas: {type: integer, minimum: 0}
         folioOriginal: {type: string, minLength: 1, maxLength: 128}
+        entregas:
+          description: Presente al consultar un folio. Incluye solo las entregas de ese folio.
+          type: array
+          items: {$ref: '#/components/schemas/Entrega'}
     DatosLiberacion:
       type: object
       required: [responsable]

@@ -46,6 +46,43 @@ public sealed class DevolucionesSqlServer(string primaria, Guid operador) : IDev
         catch (SqlException error) when (error.Number is 51230 or 51231 or 51232) { throw Traducir(error.Number); }
     }
 
+    public async Task<DetalleDevolucion?> ConsultarAsync(Guid devolucion, CancellationToken token)
+    {
+        const string sql = """
+            SELECT d.DeliveryUid, u.UnitUid, r.Status, r.Reason, r.RequestedAtUtc,
+                r.ReceivedAtUtc, r.ReceivedByUid, r.ObservedCondition, r.ResolvedAtUtc, r.ResolvedByUid, r.ResolutionCode
+            FROM req.ReturnRequest r
+            JOIN req.DeliveryUnit du ON du.DeliveryUnitId = r.DeliveryUnitId
+            JOIN req.Delivery d ON d.DeliveryId = du.DeliveryId
+            JOIN inv.BloodUnit u ON u.BloodUnitId = du.BloodUnitId
+            WHERE r.ReturnRequestUid = @devolucion;
+            """;
+        await using var conexion = new SqlConnection(primaria);
+        await using var cmd = new SqlCommand(sql, conexion);
+        cmd.Parameters.Add("@devolucion", SqlDbType.UniqueIdentifier).Value = devolucion;
+        await conexion.OpenAsync(token);
+        await using var lector = await cmd.ExecuteReaderAsync(token);
+        if (!await lector.ReadAsync(token))
+            return null;
+
+        var estado = lector.GetString(2) switch
+        {
+            "REQUESTED" => "solicitada",
+            "RECEIVED_FOR_REVIEW" => "recibida_en_revision",
+            "ACCEPTED" => "aceptada",
+            "REJECTED" => "rechazada",
+            "DISPOSED" => "baja",
+            _ => throw new InvalidOperationException("Estado de devolución desconocido.")
+        };
+        return new DetalleDevolucion(devolucion, $"ENT-{lector.GetGuid(0):N}", lector.GetGuid(1), estado,
+            lector.GetString(3), Utc(lector.GetDateTime(4)), lector.IsDBNull(5) ? null : Utc(lector.GetDateTime(5)),
+            lector.IsDBNull(6) ? null : lector.GetGuid(6), lector.IsDBNull(7) ? null : lector.GetString(7),
+            lector.IsDBNull(8) ? null : Utc(lector.GetDateTime(8)), lector.IsDBNull(9) ? null : lector.GetGuid(9),
+            lector.IsDBNull(10) ? null : lector.GetString(10));
+    }
+
+    private static DateTime Utc(DateTime valor) => DateTime.SpecifyKind(valor, DateTimeKind.Utc);
+
     private static Exception Traducir(int numero) => numero switch
     {
         51230 => new EntradaInvalida("devolucion", "Datos de devolución incompletos."),

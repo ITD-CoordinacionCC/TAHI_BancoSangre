@@ -39,8 +39,6 @@ public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProv
     private async Task<Registro<EstadoSolicitud>> RegistrarAsync(string modulo, Guid origen, Guid? paciente,
         Guid? triage, string componente, int cantidad, string prioridad, Guid? parent, CancellationToken token)
     {
-        if (prioridad is not ("URGENTE" or "NORMAL"))
-            throw new EntradaInvalida("prioridad", "Usa NORMAL o URGENTE.");
         ValidarComponente(componente);
         await using var conexion = new SqlConnection(primaria);
         await using var comando = Procedimiento(conexion, "req.RegisterSupplyRequest");
@@ -71,14 +69,44 @@ public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProv
     {
         if (!IntentarLeerFolio(folio, "SOL", out var uid))
             return null;
-        const string sql = "SELECT * FROM req.vw_RequestBalance WHERE RequestUid = @uid AND SourceModuleCode = @modulo;";
+        const string sql = """
+            SELECT b.*, e.DeliveryUid, u.UnitUid
+            FROM req.vw_RequestBalance b
+            JOIN req.HospitalRequest r ON r.RequestUid = b.RequestUid
+            LEFT JOIN req.Delivery e ON e.HospitalRequestId = r.HospitalRequestId AND e.Status <> 'CANCELLED'
+            LEFT JOIN req.DeliveryUnit du ON du.DeliveryId = e.DeliveryId
+            LEFT JOIN inv.BloodUnit u ON u.BloodUnitId = du.BloodUnitId
+            WHERE b.RequestUid = @uid AND b.SourceModuleCode = @modulo
+            ORDER BY e.DeliveredAtUtc, e.DeliveryId, du.DeliveryUnitId;
+            """;
         await using var conexion = new SqlConnection(primaria);
         await using var comando = new SqlCommand(sql, conexion);
         Agregar(comando, "@uid", SqlDbType.UniqueIdentifier, uid);
         Agregar(comando, "@modulo", SqlDbType.VarChar, Modulo(modulo), 20);
         await conexion.OpenAsync(token);
         await using var lector = await comando.ExecuteReaderAsync(token);
-        return await lector.ReadAsync(token) ? LeerEstado(lector) : null;
+        if (!await lector.ReadAsync(token))
+            return null;
+
+        var estado = LeerEstado(lector);
+        var entregaColumna = lector.GetOrdinal("DeliveryUid");
+        var unidadColumna = lector.GetOrdinal("UnitUid");
+        var unidadesPorEntrega = new Dictionary<Guid, List<Guid>>();
+        do
+        {
+            if (lector.IsDBNull(unidadColumna))
+                continue;
+            var entrega = lector.GetGuid(entregaColumna);
+            if (!unidadesPorEntrega.TryGetValue(entrega, out var unidades))
+                unidadesPorEntrega.Add(entrega, unidades = []);
+            unidades.Add(lector.GetGuid(unidadColumna));
+        }
+        while (await lector.ReadAsync(token));
+
+        return estado with
+        {
+            Entregas = unidadesPorEntrega.Select(x => new EntregaSuministro(Folio("ENT", x.Key), estado.Folio, x.Value)).ToArray()
+        };
     }
 
     public async Task<Disponibilidad> ConsultarDisponibilidadAsync(string componente, string? grupo, string? rh,
@@ -133,7 +161,7 @@ public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProv
             JOIN req.HospitalRequest s ON s.HospitalRequestId = e.HospitalRequestId
             JOIN req.DeliveryUnit d ON d.DeliveryId = e.DeliveryId
             JOIN inv.BloodUnit u ON u.BloodUnitId = d.BloodUnitId
-            WHERE e.DeliveryUid = @uid AND s.SourceModuleCode = @modulo;
+            WHERE e.DeliveryUid = @uid AND s.SourceModuleCode = @modulo AND e.Status <> 'CANCELLED';
             """;
         await using var conexion = new SqlConnection(primaria);
         await using var comando = new SqlCommand(sql, conexion);
@@ -192,6 +220,7 @@ public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProv
         var estado = lector.GetString(lector.GetOrdinal("Status")) switch
         {
             "RECEIVED" => "recibida", "FULFILLED" => "entregada", "CANCELLED" => "cancelada",
+            "UNDER_REVIEW" => "en_revision", "CORRECTION_REQUIRED" => "requiere_correccion",
             "REJECTED" => "rechazada", _ => "en_atencion"
         };
         var cantidad = lector.GetInt32(lector.GetOrdinal("RequestedQuantity"));
@@ -199,7 +228,7 @@ public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProv
         var entregadas = lector.GetInt32(lector.GetOrdinal("Delivered"));
         var parent = lector.GetOrdinal("ParentUid");
         return new EstadoSolicitud(Folio("SOL", uid), estado, cantidad, reservadas, entregadas,
-            estado == "cancelada" ? 0 : cantidad - entregadas, estado == "cancelada" ? cantidad - entregadas : 0,
+            estado is "cancelada" or "rechazada" ? 0 : cantidad - entregadas, estado == "cancelada" ? cantidad - entregadas : 0,
             lector.IsDBNull(parent) ? null : Folio("SOL", lector.GetGuid(parent)));
     }
 
