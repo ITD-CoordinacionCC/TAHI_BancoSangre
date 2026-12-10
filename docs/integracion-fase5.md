@@ -35,6 +35,16 @@ Al reportar un evento adverso, envía un UUID de operación, la descripción y l
 
 La prueba final del equipo requiere configurar el emisor, entregar un folio de prueba a cada módulo y verificar que solo su titular pueda consultarlo y confirmar su recepción. La prueba automatizada usa claves de prueba y verifica la autenticación sin solicitar credenciales reales. Consulta el [contrato hospitalario](banco-sangre.openapi.yml).
 
+## Avance de Almacén
+
+La migración `018_BorradoresAlmacen.sql` y el caso de uso de borradores permiten guardar y editar en SQL la petición prevista antes de confirmarla. El flujo preparado de confirmación congela esa petición antes del envío, conserva el acuse y evita que una respuesta tardía revierta un acuse ya registrado; un conflicto queda en revisión. El adaptador HTTP reutiliza los bytes guardados al reintentar. Estas piezas se prueban con servicios ficticios y no activan por sí mismas el envío real ni proporcionan permisos para el personal.
+
+La consulta preparada toma como referencia el controlador publicado de Almacén en `develop`, `GET /api/inventario` con `unidad`, `almacen` y `clave`. Se debe confirmar que esa versión y los valores de configuración correspondan al entorno compartido. Una lista sin filas se informa como sin coincidencias, no como cero. La ruta externa, URL, identidad, permisos, área y claves habilitadas siguen pendientes de confirmación; no se debe utilizar esta implementación como integración hospitalaria operativa hasta acordarlos y probarlos.
+
+El borrador tiene una ruta local de demostración cuando SQL está habilitado. La consulta externa y la confirmación todavía no están conectadas a rutas públicas ni a credenciales reales. La prueba con SQL temporal usa el adaptador HTTP con respuestas simuladas: comprueba que una falla seguida de un reintento conserva la petición y registra el acuse sin duplicar el envío después de confirmarlo. No verifica el servidor real de Almacén.
+
+Para continuar CU-39 y CU-42 hay que acordar los valores de `unidad` y `almacen`, las claves y el área habilitadas, la URL, el mecanismo de autenticación, los permisos y el contrato desplegado; después conectar los casos de uso con autorización para el personal, aplicar las migraciones necesarias en el entorno elegido y realizar la prueba conjunta. La migración 018 no se aplica automáticamente a una base ya existente.
+
 ## Entregas que quedan para el equipo
 
 | Responsable | Alcance y criterio de entrega |

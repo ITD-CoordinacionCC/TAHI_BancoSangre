@@ -2,7 +2,7 @@
 
 ## Preparar la base de desarrollo
 
-Los scripts se aplican en orden numérico. Ejecuta `001_Create_BancoSangreDb.sql` al crear una base de desarrollo. Para una base que ya tiene el esquema inicial, ejecuta `002` a `017`. Si ya aplicaste hasta `015`, ejecuta `016_RecepcionPorEntrega.sql` y `017_TrazabilidadHemovigilancia.sql`, en ese orden. Con `sqlcmd`, usa `-b` para detener el proceso al primer error.
+Los scripts se aplican en orden numérico. Ejecuta `001_Create_BancoSangreDb.sql` al crear una base de desarrollo. Para una base que ya tiene el esquema inicial, ejecuta `002` a `018`. Si ya aplicaste hasta `015`, ejecuta las migraciones `016`, `017` y `018` en ese orden. Con `sqlcmd`, usa `-b` para detener el proceso al primer error.
 
 Para Docker, configura `MSSQL_SA_PASSWORD` en una copia local de `.env.example` fuera del repositorio. Desde esta carpeta, inicia SQL Server y aplica los scripts. El paso `schema` corresponde a una base nueva.
 
@@ -42,6 +42,7 @@ El flujo se habilita en `Development` y conserva la restricción al equipo local
 | Seguimiento de incidencia | `GET /api/demo/inventario/incidencias-conservacion/{uid}` devuelve equipo, descripción, responsable, unidades afectadas, su evaluación y bloqueos activos, y las observaciones de contingencia registradas. Exclusivo del operador simulado. |
 | CU-36 parcial | `POST /api/demo/inventario/incidencias-conservacion/{uid}/contingencia` registra la observación manual de un corte eléctrico mediante `operacionUid`, `estadoRespaldo` (`ACTIVE`, `FAILED` o `UNKNOWN`), `equipoRecuperado` y `notas`. Guarda responsable y fecha; reintentar con los mismos datos no duplica. No activa equipos ni libera unidades; requiere `013`. |
 | CU-38 | `GET /api/demo/inventario/demanda?desde=...&hasta=...` cuenta por componente las solicitudes recibidas en el periodo (inicio incluido y fin excluido), sus unidades entregadas y su saldo actual. Las solicitudes canceladas o rechazadas conservan el total solicitado, pero no suman saldo pendiente. No es un informe histórico a fecha de corte. |
+| CU-42 parcial | `PUT /api/demo/almacen/borradores/{uid}` guarda o edita una requisición en borrador con `areaSolicitanteId`, `prioridad` opcional y `partidas` con `clave`, `cantidad` y `unidadBase`. Guarda la petición prevista y su hash; no confirma, envía ni comprueba que el área o las claves estén habilitadas en Almacén. Requiere `018`. |
 | CU-32 | `POST /api/demo/hemovigilancia/reportes` con `origenUid`, `tipo`, `descripcion` y las referencias disponibles en `solicitudUid`, `pacienteUid` y `unidades`. Valida las unidades contra las entregas del módulo. |
 | CU-33 | `POST /api/demo/hemovigilancia/reportes/{uid}/seguimientos` con `hallazgos`, `acciones`, `pendiente` y `unidades` opcionales. Conserva el historial. |
 | CU-34 | `POST /api/demo/hemovigilancia/reportes/{uid}/cierre` con `resolucion`. Requiere seguimiento resuelto. |

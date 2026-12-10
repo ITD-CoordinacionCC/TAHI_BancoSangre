@@ -39,6 +39,64 @@ END CATCH;
 '@
     EjecutarEnSql $basePrueba (Get-Content database/checks/Verify-Suministro.sql -Raw)
     EjecutarEnSql $basePrueba @'
+DECLARE @id uniqueidentifier='40000000-0000-4000-8000-000000000001',
+    @area uniqueidentifier='40000000-0000-4000-8000-000000000002',
+    @actor uniqueidentifier='40000000-0000-4000-8000-000000000003';
+DECLARE @peticion nvarchar(max)=N'{"borradorId":"40000000-0000-4000-8000-000000000001","areaSolicitanteId":"40000000-0000-4000-8000-000000000002","moduloOrigen":"BS","prioridad":"NORMAL","partidas":[{"clave":"BOLSA","cantidad":20}]}';
+DECLARE @partidas nvarchar(max)=N'[{"clave":"BOLSA","cantidad":20,"unidadBase":"PZA"}]';
+CREATE USER BorradorPrueba WITHOUT LOGIN;
+ALTER ROLE BancoSangreApplicationRole ADD MEMBER BorradorPrueba;
+EXECUTE AS USER = 'BorradorPrueba';
+EXEC wh.SaveWarehouseDraft @id, @area, 'NORMAL', @peticion, @partidas, @actor;
+EXEC wh.SaveWarehouseDraft @id, @area, 'NORMAL', @peticion, @partidas, @actor;
+SET @peticion = REPLACE(@peticion, '"cantidad":20', '"cantidad":25');
+SET @partidas = REPLACE(@partidas, '"cantidad":20', '"cantidad":25');
+EXEC wh.SaveWarehouseDraft @id, @area, 'NORMAL', @peticion, @partidas, @actor;
+BEGIN TRY
+    EXEC wh.SaveWarehouseDraft @id, @area, 'URGENTE', @peticion, @partidas, @actor;
+    THROW 51947, 'No debe guardarse una petición que difiera de sus datos.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 51330 THROW;
+END CATCH;
+REVERT;
+IF (SELECT COUNT(*) FROM wh.WarehouseRequisition WHERE DraftUid=@id AND Status='DRAFT') <> 1
+    OR (SELECT COUNT(*) FROM wh.WarehouseRequisitionLine l JOIN wh.WarehouseRequisition r
+        ON r.WarehouseRequisitionId=l.WarehouseRequisitionId WHERE r.DraftUid=@id AND l.Quantity=25) <> 1
+    THROW 51945, 'El borrador o sus partidas se duplicaron.', 1;
+EXECUTE AS USER = 'BorradorPrueba';
+EXEC wh.PrepareWarehouseSend @id, @actor;
+EXEC wh.PrepareWarehouseSend @id, @actor;
+BEGIN TRY
+    EXEC wh.SaveWarehouseDraft @id, @area, 'NORMAL', @peticion, @partidas, @actor;
+    THROW 51946, 'No debe modificarse un borrador confirmado.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51331 THROW;
+END CATCH;
+EXEC wh.RecordWarehouseSendResult @borrador=@id, @estado='PENDING_CONFIRMATION', @actor=@actor;
+EXEC wh.RecordWarehouseSendResult @borrador=@id, @estado='REGISTERED',
+    @almacenUid='40000000-0000-4000-8000-000000000004', @folio=N'ALM-PRUEBA', @http=201, @actor=@actor;
+EXEC wh.RecordWarehouseSendResult @borrador=@id, @estado='PENDING_CONFIRMATION', @actor=@actor;
+DECLARE @idRevision uniqueidentifier='40000000-0000-4000-8000-000000000005';
+DECLARE @peticionRevision nvarchar(max)=REPLACE(@peticion, CONVERT(varchar(36),@id), CONVERT(varchar(36),@idRevision));
+EXEC wh.SaveWarehouseDraft @idRevision, @area, 'NORMAL', @peticionRevision, @partidas, @actor;
+EXEC wh.PrepareWarehouseSend @idRevision, @actor;
+EXEC wh.RecordWarehouseSendResult @borrador=@idRevision, @estado='REQUIRES_REVIEW', @http=409, @actor=@actor;
+EXEC wh.RecordWarehouseSendResult @borrador=@idRevision, @estado='REGISTERED',
+    @almacenUid='40000000-0000-4000-8000-000000000006', @folio=N'ALM-TARDIO', @http=201, @actor=@actor;
+REVERT;
+IF NOT EXISTS (SELECT 1 FROM wh.WarehouseRequisition WHERE DraftUid=@id AND Status='REGISTERED'
+        AND WarehouseFolio=N'ALM-PRUEBA' AND ConfirmedByUid=@actor AND ConfirmedAtUtc IS NOT NULL)
+    OR (SELECT COUNT(*) FROM audit.AuditEvent WHERE EntityUid=@id AND ActionCode='WAREHOUSE_SEND_CONFIRMED') <> 1
+    THROW 51949, 'La confirmación o el acuse idempotente no se conservaron.', 1;
+IF NOT EXISTS (SELECT 1 FROM wh.WarehouseRequisition WHERE DraftUid=@idRevision AND Status='REQUIRES_REVIEW'
+        AND WarehouseFolio=N'ALM-TARDIO' AND LastFailureCode='REVIEW_REQUIRED')
+    THROW 51950, 'Una respuesta tardía no debe ocultar un conflicto pendiente de revisión.', 1;
+PRINT 'Verificado: borrador editable, petición congelada y acuse protegido ante respuestas tardías.';
+'@
+    EjecutarEnSql $basePrueba @'
 CREATE USER CaducidadPrueba WITHOUT LOGIN;
 ALTER ROLE BancoSangreExpirationJobRole ADD MEMBER CaducidadPrueba;
 EXECUTE AS USER = 'CaducidadPrueba';
@@ -125,6 +183,14 @@ PRINT 'SQL: dos sesiones compitieron por una sola unidad.';
     $env:ConnectionStrings__BancoSangreLectura = $env:ConnectionStrings__BancoSangre
     $env:Persistencia__OperadorDemoUid = [Guid]::NewGuid().ToString()
     $env:Avisos__Clave = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
+    $env:BANCO_SANGRE_TEST_ALMACEN_SQL = $env:ConnectionStrings__BancoSangre
+    try {
+        dotnet test TAHI_BancoSangre.Tests --configuration Release --no-build --no-restore `
+            --filter 'FullyQualifiedName~AlmacenSqlTemporalTests' --verbosity quiet
+        if ($LASTEXITCODE) { throw 'Falló la prueba de confirmación de Almacén con SQL temporal.' }
+    } finally {
+        Remove-Item Env:BANCO_SANGRE_TEST_ALMACEN_SQL -ErrorAction SilentlyContinue
+    }
     $opcionesProceso = if ($env:OS -eq 'Windows_NT') { @{ WindowStyle = 'Hidden' } } else { @{} }
     $api = Start-Process dotnet -ArgumentList 'TAHI_BancoSangre/bin/Release/net10.0/TAHI_BancoSangre.dll' `
         -RedirectStandardOutput $logApi -RedirectStandardError $erroresApi -PassThru @opcionesProceso
@@ -178,6 +244,37 @@ PRINT 'SQL: dos sesiones compitieron por una sola unidad.';
         }
     }
 
+    $uidBorrador = [Guid]::NewGuid().ToString()
+    $areaBorrador = [Guid]::NewGuid().ToString()
+    $datosBorrador = @{ areaSolicitanteId=$areaBorrador; prioridad='NORMAL';
+        partidas=@(@{ clave='BOL-RECOL-450'; cantidad=20; unidadBase='PZA' }) }
+    $rutaBorrador = "$uri/api/demo/almacen/borradores/$uidBorrador"
+    Add-Type -AssemblyName System.Net.Http
+    $clienteBorradorAjeno = [System.Net.Http.HttpClient]::new()
+    $contenidoBorradorAjeno = [System.Net.Http.StringContent]::new(($datosBorrador | ConvertTo-Json -Depth 5),
+        [System.Text.Encoding]::UTF8, 'application/json')
+    try {
+        $clienteBorradorAjeno.DefaultRequestHeaders.Add('X-Servicio-Simulado', 'quirofano')
+        $respuestaBorradorAjeno = $clienteBorradorAjeno.PutAsync($rutaBorrador, $contenidoBorradorAjeno).GetAwaiter().GetResult()
+        try { if ([int]$respuestaBorradorAjeno.StatusCode -ne 401) { throw 'Un módulo ajeno pudo editar el borrador.' } }
+        finally { $respuestaBorradorAjeno.Dispose() }
+    } finally { $contenidoBorradorAjeno.Dispose(); $clienteBorradorAjeno.Dispose() }
+    $acuseBorrador = Invoke-RestMethod $rutaBorrador -Method Put -ContentType 'application/json' `
+        -Headers @{ 'X-Servicio-Simulado' = 'banco-sangre' } -Body ($datosBorrador | ConvertTo-Json -Depth 5)
+    if ($acuseBorrador.borradorId -ne $uidBorrador -or $acuseBorrador.estado -ne 'borrador') {
+        throw 'El borrador no devolvió el identificador esperado.'
+    }
+    $datosBorrador.partidas[0].cantidad = 21
+    Invoke-RestMethod $rutaBorrador -Method Put -ContentType 'application/json' `
+        -Headers @{ 'X-Servicio-Simulado' = 'banco-sangre' } -Body ($datosBorrador | ConvertTo-Json -Depth 5) | Out-Null
+    EjecutarEnSql $basePrueba @"
+IF NOT EXISTS (SELECT 1 FROM wh.WarehouseRequisition r JOIN wh.WarehouseRequisitionLine l
+    ON l.WarehouseRequisitionId=r.WarehouseRequisitionId
+    WHERE r.DraftUid='$uidBorrador' AND r.Status='DRAFT' AND l.Quantity=21
+        AND JSON_VALUE(r.PayloadJson,'$.partidas[0].cantidad')='21')
+    THROW 51948, 'El borrador actualizado no coincide con la petición guardada.', 1;
+PRINT 'Verificado: alta y edición del borrador por HTTP.';
+"@
     $equipoConservacion = [guid]::NewGuid().ToString()
     $unidadConservacion = [guid]::NewGuid().ToString()
     $incidenciaConservacion = [guid]::NewGuid().ToString()
@@ -492,8 +589,13 @@ EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion
         -not $detalleDevolucion.recibidaPorUid -or -not $detalleDevolucion.recibidaEn -or $detalleDevolucion.resueltaEn) {
         throw 'El detalle de devolución no conserva la trazabilidad de la recepción en revisión.'
     }
-    $detalleAjeno = Invoke-WebRequest $rutaDetalleDevolucion -Headers @{ 'X-Servicio-Simulado' = 'quirofano' } -SkipHttpErrorCheck
-    if ($detalleAjeno.StatusCode -ne 401) { throw 'El módulo receptor accedió al detalle interno de la devolución.' }
+    $clienteAjeno = [System.Net.Http.HttpClient]::new()
+    try {
+        $clienteAjeno.DefaultRequestHeaders.Add('X-Servicio-Simulado', 'quirofano')
+        $detalleAjeno = $clienteAjeno.GetAsync($rutaDetalleDevolucion).GetAwaiter().GetResult()
+        try { if ([int]$detalleAjeno.StatusCode -ne 401) { throw 'El módulo receptor accedió al detalle interno de la devolución.' } }
+        finally { $detalleAjeno.Dispose() }
+    } finally { $clienteAjeno.Dispose() }
     'Verificados: recepción en revisión de devolución, trazabilidad, pertenencia, reintentos y exclusión de disponibilidad.'
     $unidadUsada = [Guid]::NewGuid()
     $origenSolicitudUso = [Guid]::NewGuid()

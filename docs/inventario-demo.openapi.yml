@@ -7,6 +7,42 @@ info:
     donadores, inventario, solicitudes y suministro comparten la base primaria.
     Los recorridos anteriores siguen disponibles en modo memoria sin conexión configurada.
 paths:
+  /api/demo/almacen/borradores/{uid}:
+    put:
+      summary: Guardar un borrador de requisición de insumos (CU-42 parcial)
+      description: >-
+        Solo demostración local con SQL. Guarda o edita el borrador y conserva la petición prevista;
+        no confirma ni envía la requisición a Almacén, ni valida que el área o las claves estén habilitadas.
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [areaSolicitanteId, partidas]
+              properties:
+                areaSolicitanteId: {type: string, format: uuid}
+                prioridad: {type: string, enum: [NORMAL, URGENTE], default: NORMAL}
+                partidas:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [clave, cantidad, unidadBase]
+                    properties:
+                      clave: {type: string, maxLength: 30}
+                      cantidad: {type: integer, minimum: 1}
+                      unidadBase: {type: string, maxLength: 20}
+      responses:
+        '200': {description: Borrador guardado o actualizado.}
+        '400': {description: Datos inválidos.}
+        '401': {description: Falta el operador simulado.}
+        '409': {description: El borrador ya está confirmado y no admite cambios.}
+        '503': {description: Base de datos no disponible.}
   /api/demo/inventario/incidencias-conservacion:
     post:
       summary: Registrar incidencia de conservación y bloquear unidades identificadas

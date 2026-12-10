@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using TAHI_BancoSangre.Api.Demostracion;
 using TAHI_BancoSangre.Api.Integracion;
 using TAHI_BancoSangre.Aplicacion.Donadores;
+using TAHI_BancoSangre.Aplicacion.Almacen;
 using TAHI_BancoSangre.Aplicacion.Estado;
 using TAHI_BancoSangre.Aplicacion.Inventario;
 using TAHI_BancoSangre.Dominio.Inventario;
@@ -39,7 +40,8 @@ public static class AplicacionWeb
         typeof(ReportarTransfusionHandler), typeof(ConsultarConsumoHandler),
         typeof(RegistrarIncidenciaConservacionHandler), typeof(RegistrarObservacionContingenciaHandler),
         typeof(ConsultarIncidenciaConservacionHandler), typeof(ConsultarDemandaHandler),
-        typeof(ConfirmarRecepcionHandler), typeof(ConfirmarRecepcionPorEntregaHandler)
+        typeof(ConfirmarRecepcionHandler), typeof(ConfirmarRecepcionPorEntregaHandler),
+        typeof(GuardarBorradorRequisicionHandler), typeof(ConfirmarRequisicionHandler)
     ];
 
     public static WebApplication Crear(WebApplicationOptions opciones)
@@ -61,9 +63,10 @@ public static class AplicacionWeb
         builder.Services.AddMediatR(options =>
         {
             options.RegisterServicesFromAssemblyContaining<ConsultarEstadoHandler>();
-            options.TypeEvaluator = tipo => desarrollo
+            // La confirmación saliente se habilitará solo cuando se acuerden URL, identidad y permisos de Almacén.
+            options.TypeEvaluator = tipo => tipo != typeof(ConfirmarRequisicionHandler) && (desarrollo
                 ? sqlHabilitado || !CasosConSql.Contains(tipo)
-                : tipo == typeof(ConsultarEstadoHandler) || (integracion is not null && CasosIntegracion.Contains(tipo));
+                : tipo == typeof(ConsultarEstadoHandler) || (integracion is not null && CasosIntegracion.Contains(tipo)));
         });
 
         builder.Services.AddSingleton(TimeProvider.System);
@@ -86,6 +89,9 @@ public static class AplicacionWeb
                 builder.Services.AddScoped<IProcesamiento>(_ => new ProcesamientoSqlServer(primaria!, operador));
                 builder.Services.AddScoped<IIncidenciasConservacion>(_ => new IncidenciasConservacionSqlServer(primaria!, operador));
                 builder.Services.AddScoped<IDemandaInventario>(_ => new DemandaInventarioSqlServer(primaria!));
+                builder.Services.AddScoped(_ => new BorradoresRequisicionSqlServer(primaria!, operador));
+                builder.Services.AddScoped<IBorradoresRequisicion>(sp => sp.GetRequiredService<BorradoresRequisicionSqlServer>());
+                builder.Services.AddScoped<IConfirmacionesRequisicion>(sp => sp.GetRequiredService<BorradoresRequisicionSqlServer>());
                 builder.Services.AddScoped<IRevisionInventario>(_ => new RevisionInventarioSqlServer(primaria!));
                 builder.Services.AddScoped(_ => new InventarioSqlServer(primaria!, operador));
                 builder.Services.AddScoped<IInventarioLectura>(sp => sp.GetRequiredService<InventarioSqlServer>());

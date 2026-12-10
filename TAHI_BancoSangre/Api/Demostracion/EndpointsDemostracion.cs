@@ -2,6 +2,7 @@ using System.Net;
 using System.Data.Common;
 using MediatR;
 using TAHI_BancoSangre.Aplicacion;
+using TAHI_BancoSangre.Aplicacion.Almacen;
 using TAHI_BancoSangre.Aplicacion.Donadores;
 using TAHI_BancoSangre.Aplicacion.Inventario;
 using TAHI_BancoSangre.Aplicacion.Solicitudes;
@@ -75,6 +76,14 @@ internal static partial class EndpointsDemostracion
 
         if (sqlHabilitado)
         {
+            demo.MapPut("/almacen/borradores/{uid:guid}", async (Guid uid, BorradorAlmacenEntrada entrada,
+                HttpContext contexto, ISender sender, CancellationToken token) =>
+            {
+                if (!EsOperadorBanco(contexto)) return ModuloRequerido();
+                var guardado = await sender.Send(new GuardarBorradorRequisicion(uid, entrada.AreaSolicitanteId,
+                    entrada.Prioridad, entrada.Partidas), token);
+                return Results.Ok(new { BorradorId = guardado, Estado = "borrador" });
+            });
             MapearCancelacion(demo);
             MapearDevoluciones(demo);
             MapearRecepciones(demo);
@@ -234,6 +243,9 @@ internal static partial class EndpointsDemostracion
             _ => Results.Problem(statusCode: 409, title: "Ese ID de origen ya se usó con datos diferentes.")
         };
     }
+
+    private sealed record BorradorAlmacenEntrada(Guid AreaSolicitanteId, string? Prioridad,
+        IReadOnlyList<PartidaRequisicion>? Partidas);
 
     private static IResult ModuloRequerido() =>
         Results.Problem(statusCode: 401, title: "Selecciona un módulo simulado válido.");

@@ -26,7 +26,9 @@ Urgencias, Quirófano y Piso Hospitalario comparten el contrato básico. Queda p
 
 Banco de Sangre inicia la consulta del CU-39 con el identificador del insumo. Almacén proporciona existencias, unidad de medida y fecha de actualización cuando estén disponibles. Un fallo de comunicación se distingue de una existencia confirmada de cero. Requisiciones y reporte de insumos usados requieren acuerdo.
 
-La ruta propuesta es `GET /api/v1/insumos/{insumoId}/disponibilidad`. Un `200` con cero significa saldo confirmado. Un `404` indica que Almacén no reconoció el insumo. Un `503` o un tiempo de espera agotado se presenta como consulta indisponible.
+La propuesta inicial de `GET /api/v1/insumos/{insumoId}/disponibilidad` aún requiere confirmación. El código publicado de Almacén en `develop` (referencia `25931fa5`) implementa `GET /api/inventario?unidad=...&almacen=...&clave=...`, con permiso `almacen.inventario.leer`. Devuelve una lista de saldos por ubicación y lote y un campo `libre` por fila. La versión desplegada y los valores de `unidad` y `almacen` deben acordarse con ese equipo antes de activar la integración.
+
+El adaptador preparado suma `libre` cuando las filas corresponden a la clave. Una respuesta con filas y suma cero se distingue de un fallo. Una lista vacía se informa como **sin coincidencias**, sin afirmar que el catálogo tenga el insumo ni que su saldo sea cero. La respuesta observada no confirma la unidad de medida. Las consultas fallidas o respuestas inválidas no se convierten en cero. La integración sigue deshabilitada hasta acordar conexión y seguridad.
 
 ## Respuestas y reintentos
 
