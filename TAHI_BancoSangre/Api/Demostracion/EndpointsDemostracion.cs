@@ -7,7 +7,7 @@ using TAHI_BancoSangre.Aplicacion.Solicitudes;
 
 namespace TAHI_BancoSangre.Api.Demostracion;
 
-internal static class EndpointsDemostracion
+internal static partial class EndpointsDemostracion
 {
     private const string RutaBase = "/api/demo";
     internal const string PoliticaLimite = "demostracion";
@@ -37,6 +37,14 @@ internal static class EndpointsDemostracion
             catch (EntradaInvalida error)
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]> { [error.Campo] = [error.Message] });
+            }
+            catch (RecursoNoEncontrado error)
+            {
+                return Results.Problem(statusCode: 404, title: error.Message);
+            }
+            catch (ConflictoSuministro error)
+            {
+                return Results.Problem(statusCode: 409, title: error.Message);
             }
         });
 
@@ -72,30 +80,43 @@ internal static class EndpointsDemostracion
         {
             if (ObtenerModulo(context) is not { } modulo)
             {
-                return Results.Problem(statusCode: 401, title: "Selecciona un módulo simulado válido.");
+                return ModuloRequerido();
             }
 
             var resultado = await sender.Send(new RecibirSolicitud(modulo, entrada), token);
-            var acuse = new { resultado.Dato.Folio, Estado = "recibida" };
-            return resultado.Estado switch
-            {
-                EstadoRegistro.Creado => Results.Created($"{RutaBase}/solicitudes/{resultado.Dato.Folio}", acuse),
-                EstadoRegistro.Existente => Results.Ok(acuse),
-                _ => Results.Problem(statusCode: 409, title: "Ese ID de origen ya se usó con datos diferentes.")
-            };
+            return AcusarSolicitud(resultado);
         });
 
         demo.MapGet("/solicitudes/{folio}", async (string folio, HttpContext context, ISender sender, CancellationToken token) =>
         {
             if (ObtenerModulo(context) is not { } modulo)
             {
-                return Results.Problem(statusCode: 401, title: "Selecciona un módulo simulado válido.");
+                return ModuloRequerido();
             }
 
             var solicitud = await sender.Send(new ConsultarSolicitud(modulo, folio), token);
             return solicitud is null ? Results.NotFound() : Results.Ok(solicitud);
         });
+
+        MapearSuministro(demo);
     }
+
+    private static IResult AcusarSolicitud(Registro<EstadoSolicitud> resultado)
+    {
+        var solicitud = resultado.Dato;
+        object acuse = solicitud.FolioOriginal is null
+            ? new { solicitud.Folio, Estado = "recibida" }
+            : new { solicitud.Folio, solicitud.FolioOriginal, Estado = "recibida" };
+        return resultado.Estado switch
+        {
+            EstadoRegistro.Creado => Results.Created($"{RutaBase}/solicitudes/{solicitud.Folio}", acuse),
+            EstadoRegistro.Existente => Results.Ok(acuse),
+            _ => Results.Problem(statusCode: 409, title: "Ese ID de origen ya se usó con datos diferentes.")
+        };
+    }
+
+    private static IResult ModuloRequerido() =>
+        Results.Problem(statusCode: 401, title: "Selecciona un módulo simulado válido.");
 
     private static string? ObtenerModulo(HttpContext context) =>
         context.Request.Headers["X-Servicio-Simulado"].ToString() switch

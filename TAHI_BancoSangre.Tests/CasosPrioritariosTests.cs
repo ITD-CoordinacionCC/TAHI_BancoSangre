@@ -55,7 +55,7 @@ public sealed class CasosPrioritariosTests
     [Fact]
     public async Task Cu15_FiltraYCuentaEstados()
     {
-        var handler = new ConsultarInventarioHandler(new InventarioEnMemoria());
+        var handler = new ConsultarInventarioHandler(new BancoSangreEnMemoria(TimeProvider.System));
         var inventario = await handler.Handle(new ConsultarInventario("eritrocitos", null), CancellationToken.None);
         var filtrado = await handler.Handle(new ConsultarInventario(null, "reservada"), CancellationToken.None);
         var vacio = await handler.Handle(new ConsultarInventario("INEXISTENTE", null), CancellationToken.None);
@@ -72,7 +72,7 @@ public sealed class CasosPrioritariosTests
     [Fact]
     public async Task Cu21_ReenvioEsIdempotenteYElIdDeOrigenEsLocalAlModulo()
     {
-        var handler = new RecibirSolicitudHandler(new SolicitudesEnMemoria());
+        var handler = new RecibirSolicitudHandler(new BancoSangreEnMemoria(TimeProvider.System));
         var entrada = new NuevaSolicitud(Guid.Parse("20000000-0000-4000-8000-000000000001"), Guid.Parse("30000000-0000-4000-8000-000000000001"), "PLASMA", 2, "urgente");
         var creacion = await handler.Handle(new RecibirSolicitud("urgencias", entrada), CancellationToken.None);
         var reenvio = await handler.Handle(new RecibirSolicitud("urgencias", entrada), CancellationToken.None);
@@ -91,7 +91,7 @@ public sealed class CasosPrioritariosTests
     [Fact]
     public async Task Cu21_CantidadInvalida_RechazaLaEntrada()
     {
-        var handler = new RecibirSolicitudHandler(new SolicitudesEnMemoria());
+        var handler = new RecibirSolicitudHandler(new BancoSangreEnMemoria(TimeProvider.System));
         var entrada = new NuevaSolicitud(Guid.Parse("20000000-0000-4000-8000-000000000001"), Guid.Parse("30000000-0000-4000-8000-000000000001"), "PLASMA", 0, "urgente");
         var error = await Assert.ThrowsAsync<EntradaInvalida>(() =>
             handler.Handle(new RecibirSolicitud("urgencias", entrada), CancellationToken.None));
@@ -102,7 +102,7 @@ public sealed class CasosPrioritariosTests
     [Fact]
     public async Task Cu22_SoloElModuloEmisorPuedeConsultarSuFolio()
     {
-        var repositorio = new SolicitudesEnMemoria();
+        var repositorio = new BancoSangreEnMemoria(TimeProvider.System);
         var nueva = new DatosSolicitud(Guid.Parse("20000000-0000-4000-8000-000000000001"), Guid.Parse("30000000-0000-4000-8000-000000000001"), "PLASMA", 2, "URGENTE", null);
         var registrada = repositorio.Registrar("urgencias", nueva);
         var handler = new ConsultarSolicitudHandler(repositorio);

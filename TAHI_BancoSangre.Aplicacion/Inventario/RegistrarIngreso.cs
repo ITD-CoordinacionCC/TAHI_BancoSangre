@@ -8,7 +8,8 @@ public interface IInventarioEscritura
     bool RegistrarIngreso(UnidadInventario unidad);
 }
 
-public sealed record RegistrarIngreso(Guid Uid, string? Componente, string? Ubicacion, DateTimeOffset? Caducidad)
+public sealed record RegistrarIngreso(Guid Uid, string? Componente, string? Ubicacion, DateTimeOffset? Caducidad,
+    string? Grupo = null, string? Rh = null)
     : IRequest<UnidadInventario?>;
 
 public sealed class RegistrarIngresoHandler(IInventarioEscritura inventario)
@@ -23,7 +24,8 @@ public sealed class RegistrarIngresoHandler(IInventarioEscritura inventario)
         var caducidad = request.Caducidad is null || request.Caducidad == default(DateTimeOffset)
             ? throw new EntradaInvalida("caducidad", "Indica la fecha de caducidad.")
             : request.Caducidad.Value;
-        var unidad = new UnidadInventario(uid, componente, EstadoUnidad.PendienteLiberacion, ubicacion, caducidad);
+        var unidad = new UnidadInventario(uid, componente, EstadoUnidad.PendienteLiberacion, ubicacion,
+            caducidad.ToUniversalTime(), Entrada.Grupo(request.Grupo), Entrada.Rh(request.Rh));
         return Task.FromResult(inventario.RegistrarIngreso(unidad) ? unidad : null);
     }
 }

@@ -10,7 +10,7 @@ using TAHI_BancoSangre.Dominio.Donadores;
 
 namespace TAHI_BancoSangre.Tests;
 
-public sealed class ApiDemostracionTests
+public sealed partial class ApiDemostracionTests
 {
     [Fact]
     public async Task PrimerRecorrido_DonadorUnidadYSolicitudSePuedenConsultar()

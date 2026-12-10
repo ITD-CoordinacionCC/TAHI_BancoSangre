@@ -5,6 +5,9 @@ public sealed class EntradaInvalida(string campo, string mensaje) : Exception(me
     public string Campo { get; } = campo;
 }
 
+public sealed class RecursoNoEncontrado(string mensaje) : Exception(mensaje);
+public sealed class ConflictoSuministro(string mensaje) : Exception(mensaje);
+
 internal static class Entrada
 {
     public static Guid Uid(Guid valor, string campo)
@@ -26,6 +29,30 @@ internal static class Entrada
         }
 
         return texto;
+    }
+
+    public static int CantidadPositiva(int valor) => valor > 0
+        ? valor
+        : throw new EntradaInvalida("cantidad", "La cantidad debe ser mayor que cero.");
+
+    public static string? Grupo(string? valor)
+    {
+        var grupo = valor?.Trim().ToUpperInvariant();
+        return grupo switch
+        {
+            null or "A" or "B" or "AB" or "O" => grupo,
+            _ => throw new EntradaInvalida("grupo", "Usa A, B, AB u O.")
+        };
+    }
+
+    public static string? Rh(string? valor)
+    {
+        var rh = valor?.Trim().ToUpperInvariant();
+        return rh switch
+        {
+            null or "POSITIVO" or "NEGATIVO" => rh,
+            _ => throw new EntradaInvalida("rh", "Usa POSITIVO o NEGATIVO.")
+        };
     }
 }
 

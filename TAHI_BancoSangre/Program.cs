@@ -10,6 +10,7 @@ using TAHI_BancoSangre.Aplicacion.Estado;
 using TAHI_BancoSangre.Aplicacion.Inventario;
 using TAHI_BancoSangre.Dominio.Inventario;
 using TAHI_BancoSangre.Aplicacion.Solicitudes;
+using TAHI_BancoSangre.Aplicacion.Suministro;
 using TAHI_BancoSangre.Infraestructura.Demostracion;
 
 AplicacionWeb.Crear(new WebApplicationOptions { Args = args }).Run();
@@ -33,10 +34,12 @@ public static class AplicacionWeb
         if (desarrollo)
         {
             builder.Services.AddSingleton<IDonadores, DonadoresEnMemoria>();
-            builder.Services.AddSingleton<InventarioEnMemoria>();
-            builder.Services.AddSingleton<IInventarioLectura>(sp => sp.GetRequiredService<InventarioEnMemoria>());
-            builder.Services.AddSingleton<IInventarioEscritura>(sp => sp.GetRequiredService<InventarioEnMemoria>());
-            builder.Services.AddSingleton<ISolicitudes, SolicitudesEnMemoria>();
+            builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddSingleton<BancoSangreEnMemoria>();
+            builder.Services.AddSingleton<IInventarioLectura>(sp => sp.GetRequiredService<BancoSangreEnMemoria>());
+            builder.Services.AddSingleton<IInventarioEscritura>(sp => sp.GetRequiredService<BancoSangreEnMemoria>());
+            builder.Services.AddSingleton<ISolicitudes>(sp => sp.GetRequiredService<BancoSangreEnMemoria>());
+            builder.Services.AddSingleton<ISuministro>(sp => sp.GetRequiredService<BancoSangreEnMemoria>());
             builder.Services.ConfigureHttpJsonOptions(options =>
                 options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<EstadoUnidad>(JsonNamingPolicy.CamelCase)));
             builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);

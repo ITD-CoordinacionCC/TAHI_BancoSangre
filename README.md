@@ -22,8 +22,8 @@ Las operaciones de prueba están bajo `http://localhost:5080/api/demo`. La inter
 |---|---|---|
 | CU-02 | `POST /donadores` | JSON con `referencia` y `nombre` ficticios. Repetir la referencia con el mismo nombre devuelve el mismo UID. |
 | CU-03 | `GET /donadores/{uid}/historial` | UID del registro o `50000000-0000-4000-8000-000000000001` para el registro de ejemplo. |
-| CU-15 | `GET /inventario` | Filtros opcionales `componente` y `estado`. Estados disponibles para la consulta: `disponible`, `reservada`, `bloqueada` y `pendienteLiberacion`. |
-| CU-11 | `POST /inventario/ingresos` | JSON con `uid`, `componente`, `ubicacion` y `caducidad` (fecha y hora con zona). La unidad se registra como `pendienteLiberacion`, sin contarla disponible; un UID repetido devuelve `409`. |
+| CU-15 | `GET /inventario` | Filtros opcionales `componente` y `estado`. Estados de consulta: `disponible`, `reservada`, `bloqueada`, `pendienteLiberacion` y `entregada`. |
+| CU-11 | `POST /inventario/ingresos` | JSON con `uid`, `componente`, `ubicacion` y `caducidad` (fecha y hora con zona), y `grupo` y `rh` opcionales. La unidad se registra como `pendienteLiberacion` y queda fuera de disponibilidad. Un UID repetido devuelve `409`. |
 | CU-21 | `POST /solicitudes` | JSON con `uidSolicitudOrigen`, `uidPaciente`, `componente`, `cantidad`, `prioridad` y `uidTriage` opcional. |
 | CU-22 | `GET /solicitudes/{folio}` | Folio devuelto por CU-21 e identidad del mismo servicio simulado. |
 
@@ -51,6 +51,67 @@ Invoke-RestMethod -Uri "$api/solicitudes/$($acuse.folio)" -Headers $cabecera
 
 El folio confirma recepción, no una reserva ni una entrega. Este ejemplo no vincula donación, unidad y paciente; cada recorrido demuestra su propia operación. La cabecera es solo una simulación y los datos desaparecen al detener la API. No utilizar esta demostración con datos reales.
 
+## Fase 3
+
+El recorrido local de suministro registra adicionales, consulta disponibilidad, libera o bloquea unidades, registra cruces simulados, administra reservas y conserva el folio de entrega al reintentar un despacho. Disponibilidad considera unidades vigentes con estado disponible. Se puede filtrar por componente, grupo y Rh.
+
+El solicitante utiliza su módulo simulado para acceder a su folio y sus entregas. El valor `banco-sangre` en `X-Servicio-Simulado` identifica al operador de la demo para las operaciones bajo `/api/demo/suministro`. El operador registra de forma explícita la liberación, la incidencia y el resultado ficticio de cruce. La exclusión de reservas simultáneas usa el mismo bloqueo en memoria que el inventario y las solicitudes.
+
+### Demostrar bloqueo, reemplazo y entrega
+
+Con la API local ejecutándose, usa PowerShell 7. La unidad A se bloquea después de reservarse. La unidad B se reserva como reemplazo.
+
+```powershell
+$api = 'http://localhost:5080/api/demo'
+$quirofano = @{ 'X-Servicio-Simulado' = 'quirofano' }
+$operador = @{ 'X-Servicio-Simulado' = 'banco-sangre' }
+
+function Enviar($ruta, $cabecera, $datos) {
+    Invoke-RestMethod -Method Post -Uri "$api$ruta" -Headers $cabecera -ContentType 'application/json' -Body ($datos | ConvertTo-Json)
+}
+
+$original = Enviar '/solicitudes' $quirofano @{
+    uidSolicitudOrigen = [guid]::NewGuid(); uidPaciente = [guid]::NewGuid()
+    componente = 'PLAQUETAS'; cantidad = 1; prioridad = 'NORMAL'
+}
+$adicional = Enviar "/solicitudes/$($original.folio)/adicionales" $quirofano @{
+    uidSolicitudOrigen = [guid]::NewGuid(); componente = 'PLAQUETAS'; cantidad = 1; prioridad = 'URGENTE'
+}
+$folio = $adicional.folio
+$ruta = "/suministro/solicitudes/$folio"
+$unidadA = [guid]::NewGuid()
+$unidadB = [guid]::NewGuid()
+foreach ($unidad in @($unidadA, $unidadB)) {
+    Enviar '/inventario/ingresos' $operador @{
+        uid = $unidad; componente = 'PLAQUETAS'; ubicacion = 'DEMO'; grupo = 'O'; rh = 'POSITIVO'
+        caducidad = (Get-Date).ToUniversalTime().AddDays(1).ToString('o')
+    } | Out-Null
+    Enviar "/suministro/unidades/$unidad/liberacion" $operador @{ responsable = 'Operador ficticio' } | Out-Null
+}
+Invoke-RestMethod "$api/disponibilidad?componente=PLAQUETAS&grupo=O&rh=POSITIVO" -Headers $quirofano
+
+$cruce = @{ uidMuestra = [guid]::NewGuid(); compatible = $true; responsable = 'Operador ficticio' }
+Enviar "$ruta/unidades/$unidadA/cruce" $operador $cruce
+Enviar "$ruta/reservas/$unidadA" $operador @{}
+Enviar "/suministro/unidades/$unidadA/bloqueo" $operador @{ motivo = 'Incidencia ficticia de refrigeración' }
+Invoke-RestMethod "$api/solicitudes/$folio" -Headers $quirofano
+
+$intento = Invoke-WebRequest -Method Post -Uri "$api$ruta/entregas" -Headers $operador -ContentType 'application/json' -SkipHttpErrorCheck -Body (@{
+    uidOperacionOrigen = [guid]::NewGuid(); unidades = @($unidadA)
+} | ConvertTo-Json)
+$intento.StatusCode # 409
+
+Enviar "$ruta/unidades/$unidadB/cruce" $operador $cruce
+Enviar "$ruta/reservas/$unidadB" $operador @{}
+$despacho = @{ uidOperacionOrigen = [guid]::NewGuid(); unidades = @($unidadB) }
+$entrega = Enviar "$ruta/entregas" $operador $despacho
+Enviar "$ruta/entregas" $operador $despacho # Mismo folio de entrega
+Invoke-RestMethod "$api/entregas/$($entrega.folioEntrega)" -Headers $quirofano
+Invoke-RestMethod "$api/solicitudes/$folio" -Headers $quirofano
+```
+
+Después del bloqueo, el adicional muestra cero reservadas y una pendiente. Al despachar B, muestra una entregada y cero pendientes. El reintento conserva el mismo folio con la misma unidad.
+
 ### Comprobaciones
 
 ```powershell
@@ -64,7 +125,7 @@ Los workflows reutilizables se activan con pull requests hacia `develop`. Compil
 - [Arquitectura interna de la API](docs/arquitectura-api.md)
 - [Contratos iniciales con módulos hospitalarios y Almacén](docs/contratos-iniciales.md)
 - [Contrato OpenAPI de Banco de Sangre](docs/banco-sangre.openapi.yml)
-- [Recorridos de demostración de fase 2](docs/inventario-demo.openapi.yml)
+- [Recorridos de demostración de fases 2 y 3](docs/inventario-demo.openapi.yml)
 - [Contrato OpenAPI propuesto para Almacén](docs/almacen.openapi.yml)
 
 CQRS, consultas con MediatR, réplica de lectura y auditoría de código son requisitos. SOLID, Clean Code y las condiciones de seguridad se aplican a cada entrega. El contexto distingue los acuerdos técnicos de los puntos pendientes con otros módulos y del diseño de infraestructura.
