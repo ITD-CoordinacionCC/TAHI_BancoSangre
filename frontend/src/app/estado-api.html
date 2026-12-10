@@ -10,5 +10,14 @@
       }
     </p>
   </section>
+  @if (modoDesarrollo) {
+    <section aria-labelledby="titulo-inventario">
+      <h2 id="titulo-inventario">Inventario de prueba</h2>
+      <button type="button" (click)="mostrarInventario.set(!mostrarInventario())">
+        {{ mostrarInventario() ? 'Cerrar inventario' : 'Consultar inventario' }}
+      </button>
+      @if (mostrarInventario()) { <app-inventario-demo /> }
+    </section>
+  }
   <router-outlet />
 </main>

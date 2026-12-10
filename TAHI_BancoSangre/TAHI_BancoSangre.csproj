@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>TAHI-BancoSangre-Local-fb6e9d1d-41ee-48fd-b7cc-0b438b2da442</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

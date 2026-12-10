@@ -9,8 +9,11 @@ $uri = "http://127.0.0.1:$($escucha.LocalEndpoint.Port)"
 $escucha.Stop()
 $falso = 'Donador de verificacion'
 $api = $null
+$avisos = $null
 $logApi = Join-Path ([IO.Path]::GetTempPath()) "$basePrueba-api.log"
 $erroresApi = Join-Path ([IO.Path]::GetTempPath()) "$basePrueba-api-error.log"
+$logAvisos = Join-Path ([IO.Path]::GetTempPath()) "$basePrueba-avisos.log"
+$erroresAvisos = Join-Path ([IO.Path]::GetTempPath()) "$basePrueba-avisos-error.log"
 function EjecutarEnSql([string]$base, [string]$sql) {
     if ($Docker) {
         $sql | docker exec -i banco-sangre-sqlserver /bin/bash -lc 'export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d "$1"' _ $base
@@ -23,7 +26,51 @@ try {
     foreach ($scriptSql in (Get-ChildItem database/sql -Filter '*.sql' | Sort-Object Name | Select-Object -ExpandProperty Name)) {
         EjecutarEnSql 'master' (Get-Content "database/sql/$scriptSql" -Raw).Replace('BancoSangreDb', $basePrueba)
     }
+    EjecutarEnSql $basePrueba @'
+BEGIN TRY
+    DECLARE @folio uniqueidentifier = NEWID(), @operacion uniqueidentifier = NEWID(), @actor uniqueidentifier = NEWID();
+    EXEC req.CancelSupplyRequest 'URGENCIAS', @folio, @operacion, N'Prueba', @actor;
+    THROW 51919, 'Debió rechazarse un folio inexistente.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51201 THROW;
+END CATCH;
+'@
     EjecutarEnSql $basePrueba (Get-Content database/checks/Verify-Suministro.sql -Raw)
+    EjecutarEnSql $basePrueba @'
+CREATE USER CaducidadPrueba WITHOUT LOGIN;
+ALTER ROLE BancoSangreExpirationJobRole ADD MEMBER CaducidadPrueba;
+EXECUTE AS USER = 'CaducidadPrueba';
+IF HAS_PERMS_BY_NAME('req.HospitalRequest', 'OBJECT', 'SELECT') <> 0
+    THROW 51931, 'La cuenta de caducidad no debe leer solicitudes.', 1;
+EXEC inv.ExpireBloodUnits @operador = '20000000-0000-4000-8000-000000000001';
+REVERT;
+'@
+    if ($Docker) {
+        EjecutarEnSql $basePrueba @'
+INSERT inv.BloodUnit (UnitUid, UnitNumber, ComponentCode, ProductVariantCode, PreservationPolicyId,
+    CollectedAtUtc, ExpiresAtUtc, Status, CurrentLocationId, CreatedByUid)
+SELECT '30000000-0000-4000-8000-000000000001', 'CHECK-JOB', 'ERITROCITOS', 'CHECK-SUM', PreservationPolicyId,
+    DATEADD(day,-2,SYSUTCDATETIME()), DATEADD(day,-1,SYSUTCDATETIME()), 'PENDING_TESTS',
+    (SELECT StorageLocationId FROM inv.StorageLocation WHERE LocationCode='CHECK-SUM'), NEWID()
+FROM cat.PreservationPolicy WHERE ProductVariantCode='CHECK-SUM';
+'@
+        $resultadoJob = Get-Content database/jobs/run-expiration.sh -Raw | docker exec -i `
+            -e MSSQL_CADUCIDAD_USUARIO=sa -e MSSQL_CADUCIDAD_SERVIDOR=localhost `
+            -e MSSQL_CADUCIDAD_INTERVALO_SEGUNDOS=10 -e MSSQL_CADUCIDAD_DATABASE=$basePrueba `
+            -e MSSQL_CADUCIDAD_OPERADOR_UID=20000000-0000-4000-8000-000000000001 `
+            banco-sangre-sqlserver /bin/bash -lc 'export MSSQL_CADUCIDAD_PASSWORD="$MSSQL_SA_PASSWORD"; timeout 12s bash -s'
+        if ($LASTEXITCODE -ne 124 -or ($resultadoJob -join "`n") -notmatch 'Unidades vencidas procesadas: 1') {
+            throw 'El proceso automático de caducidad no completó la prueba.'
+        }
+        EjecutarEnSql $basePrueba @'
+IF NOT EXISTS (SELECT 1 FROM inv.BloodUnit WHERE UnitUid = '30000000-0000-4000-8000-000000000001' AND Status = 'EXPIRED')
+    OR (SELECT COUNT(*) FROM audit.AuditEvent WHERE EntityUid = '30000000-0000-4000-8000-000000000001' AND ActionCode = 'UNIT_EXPIRED') <> 1
+    THROW 51932, 'El proceso automático no conservó el estado o la auditoría.', 1;
+PRINT 'Verificado: proceso periódico de caducidad y cuenta de permisos limitados.';
+'@
+    }
     $reservaConcurrente = @'
 DECLARE @folio uniqueidentifier, @unidad uniqueidentifier, @actor uniqueidentifier = NEWID();
 SELECT @folio = r.RequestUid, @unidad = u.UnitUid
@@ -65,6 +112,7 @@ PRINT 'SQL: dos sesiones compitieron por una sola unidad.';
 '@
     if ($SoloSql) { return }
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
+    $env:Demostracion__LimitePorMinuto = '200'
     $env:ASPNETCORE_URLS = $uri
     $env:ConnectionStrings__BancoSangre = if ($Docker) {
         if (-not $env:MSSQL_SA_PASSWORD) { throw 'Configura MSSQL_SA_PASSWORD en el entorno de prueba.' }
@@ -73,8 +121,11 @@ PRINT 'SQL: dos sesiones compitieron por una sola unidad.';
     } else {
         "Server=$servidor;Database=$basePrueba;Integrated Security=true;Encrypt=true;TrustServerCertificate=true"
     }
+    # Las lecturas también deben usar la base temporal, no los secretos locales.
+    $env:ConnectionStrings__BancoSangreLectura = $env:ConnectionStrings__BancoSangre
     $env:Persistencia__OperadorDemoUid = [Guid]::NewGuid().ToString()
-    $opcionesProceso = if ($IsWindows) { @{ WindowStyle = 'Hidden' } } else { @{} }
+    $env:Avisos__Clave = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
+    $opcionesProceso = if ($env:OS -eq 'Windows_NT') { @{ WindowStyle = 'Hidden' } } else { @{} }
     $api = Start-Process dotnet -ArgumentList 'TAHI_BancoSangre/bin/Release/net10.0/TAHI_BancoSangre.dll' `
         -RedirectStandardOutput $logApi -RedirectStandardError $erroresApi -PassThru @opcionesProceso
     for ($i = 0; $i -lt 30; $i++) {
@@ -89,15 +140,99 @@ PRINT 'SQL: dos sesiones compitieron por una sola unidad.';
             Start-Sleep -Milliseconds 250
         }
     }
+    $puertoAvisos = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $puertoAvisos.Start()
+    $numeroPuertoAvisos = $puertoAvisos.LocalEndpoint.Port
+    $puertoAvisos.Stop()
+    $env:Avisos__Api = $uri
+    $env:Avisos__Origen = 'http://localhost:4200'
+    $avisos = Start-Process dotnet -ArgumentList 'TAHI_BancoSangre.Avisos/bin/Release/net10.0/TAHI_BancoSangre.Avisos.dll', '--urls', "http://127.0.0.1:$numeroPuertoAvisos" `
+        -RedirectStandardOutput $logAvisos -RedirectStandardError $erroresAvisos -PassThru @opcionesProceso
+    for ($i = 0; $i -lt 40; $i++) {
+        if ($avisos.HasExited) { Get-Content -LiteralPath $logAvisos, $erroresAvisos -Tail 30; throw 'El servicio de avisos no inició.' }
+        $sonda = [System.Net.Sockets.TcpClient]::new()
+        try { $sonda.Connect('127.0.0.1', $numeroPuertoAvisos); break }
+        catch { if ($i -eq 39) { throw 'El servicio de avisos no respondió.' }; Start-Sleep -Milliseconds 250 }
+        finally { $sonda.Dispose() }
+    }
     function Enviar($ruta, $cuerpo, $esperado, $servicio = 'banco-sangre') {
-        $r = Invoke-WebRequest "$uri/api/demo/$ruta" -Method Post -ContentType application/json `
-            -Headers @{ 'X-Servicio-Simulado' = $servicio } -Body ($cuerpo | ConvertTo-Json -Compress) -SkipHttpErrorCheck -TimeoutSec 10
-        if ($r.StatusCode -ne $esperado) {
-            throw "$ruta devolvió $($r.StatusCode) en vez de $esperado. $($r.Content)"
+        Add-Type -AssemblyName System.Net.Http
+        $http = [System.Net.Http.HttpClient]::new()
+        $http.Timeout = [TimeSpan]::FromSeconds(10)
+        $http.DefaultRequestHeaders.Add('X-Servicio-Simulado', $servicio)
+        $contenido = [System.Net.Http.StringContent]::new(($cuerpo | ConvertTo-Json -Compress -Depth 10),
+            [System.Text.Encoding]::UTF8, 'application/json')
+        try {
+            $respuesta = $http.PostAsync("$uri/api/demo/$ruta", $contenido).GetAwaiter().GetResult()
+            try {
+                $texto = $respuesta.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+                if ([int]$respuesta.StatusCode -ne $esperado) {
+                    Get-Content -LiteralPath $logApi -Tail 8
+                    throw "$ruta devolvió $([int]$respuesta.StatusCode) en vez de $esperado. $texto"
+                }
+                if ($texto) { $texto | ConvertFrom-Json }
+            } finally { $respuesta.Dispose() }
+        } finally {
+            $contenido.Dispose()
+            $http.Dispose()
         }
-        $r.Content | ConvertFrom-Json
     }
 
+    $equipoConservacion = [guid]::NewGuid().ToString()
+    $unidadConservacion = [guid]::NewGuid().ToString()
+    $incidenciaConservacion = [guid]::NewGuid().ToString()
+    EjecutarEnSql $basePrueba @"
+DECLARE @ubicacion int = (SELECT StorageLocationId FROM inv.StorageLocation WHERE LocationCode='CHECK-SUM');
+INSERT inv.RefrigerationEquipment (EquipmentUid, EquipmentCode, DisplayName, EquipmentType, StorageLocationId, OperationalStatus)
+VALUES ('$equipoConservacion', 'CHECK-INCIDENT', N'Equipo ficticio', 'REFRIGERATOR', @ubicacion, 'OPERATIONAL');
+INSERT inv.BloodUnit (UnitUid, UnitNumber, ComponentCode, ProductVariantCode, PreservationPolicyId,
+    ABOGroup, RhD, BloodGroupVerifiedAtUtc, CollectedAtUtc, ExpiresAtUtc, Status, CurrentLocationId, CreatedByUid)
+SELECT '$unidadConservacion', 'CHECK-INCIDENT', 'ERITROCITOS', 'CHECK-SUM', PreservationPolicyId,
+    'O','POS',SYSUTCDATETIME(), DATEADD(day,-1,SYSUTCDATETIME()), DATEADD(day,1,SYSUTCDATETIME()), 'AVAILABLE', @ubicacion, NEWID()
+FROM cat.PreservationPolicy WHERE ProductVariantCode='CHECK-SUM';
+IF NOT EXISTS (SELECT 1 FROM inv.vw_AvailableBloodUnit WHERE UnitUid='$unidadConservacion')
+    THROW 51939, 'La unidad ficticia debe estar disponible antes de la incidencia.', 1;
+"@
+    $incidencia = @{ uid=$incidenciaConservacion; equipoUid=$equipoConservacion; tipo='POWER_FAILURE';
+        descripcion='Incidencia de prueba'; unidades=@($unidadConservacion) }
+    Enviar 'inventario/incidencias-conservacion' $incidencia 401 'urgencias' | Out-Null
+    Enviar 'inventario/incidencias-conservacion' $incidencia 200 | Out-Null
+    Enviar 'inventario/incidencias-conservacion' $incidencia 200 | Out-Null
+    $incidencia.descripcion = 'incidencia de prueba'
+    Enviar 'inventario/incidencias-conservacion' $incidencia 409 | Out-Null
+    $observacion = @{ operacionUid=[Guid]::NewGuid(); estadoRespaldo='ACTIVE'; equipoRecuperado=$true; notas='Prueba ficticia' }
+    $rutaContingencia = "inventario/incidencias-conservacion/$incidenciaConservacion/contingencia"
+    Enviar $rutaContingencia @{ operacionUid=[Guid]::NewGuid(); estadoRespaldo='ACTIVE'; notas='Falta recuperación' } 400 | Out-Null
+    Enviar $rutaContingencia $observacion 200 | Out-Null
+    Enviar $rutaContingencia $observacion 200 | Out-Null
+    $observacion.estadoRespaldo = 'FAILED'
+    Enviar $rutaContingencia $observacion 409 | Out-Null
+    $detalleIncidencia = Invoke-RestMethod "$uri/api/demo/inventario/incidencias-conservacion/$incidenciaConservacion" `
+        -Headers @{ 'X-Servicio-Simulado' = 'banco-sangre' }
+    if ($detalleIncidencia.uid -ne $incidenciaConservacion -or $detalleIncidencia.equipoUid -ne $equipoConservacion `
+        -or @($detalleIncidencia.unidades).Count -ne 1 -or -not $detalleIncidencia.unidades[0].bloqueoActivo `
+        -or $detalleIncidencia.unidades[0].unidadUid -ne $unidadConservacion `
+        -or @($detalleIncidencia.observaciones).Count -ne 1 -or $detalleIncidencia.observaciones[0].estadoRespaldo -ne 'ACTIVE') {
+        throw 'La consulta no refleja las unidades u observaciones de la incidencia.'
+    }
+    $clienteConsulta = [System.Net.Http.HttpClient]::new()
+    try {
+        $clienteConsulta.DefaultRequestHeaders.Add('X-Servicio-Simulado', 'urgencias')
+        $respuestaConsulta = $clienteConsulta.GetAsync("$uri/api/demo/inventario/incidencias-conservacion/$incidenciaConservacion").GetAwaiter().GetResult()
+        try { if ([int]$respuestaConsulta.StatusCode -ne 401) { throw 'Un módulo ajeno consultó la incidencia.' } }
+        finally { $respuestaConsulta.Dispose() }
+    } finally { $clienteConsulta.Dispose() }
+    EjecutarEnSql $basePrueba @"
+IF (SELECT COUNT(*) FROM inv.UnitBlock b JOIN inv.BloodUnit u ON u.BloodUnitId=b.BloodUnitId
+    WHERE u.UnitUid='$unidadConservacion' AND b.ReleasedAtUtc IS NULL) <> 1
+    OR (SELECT COUNT(*) FROM inv.ConservationIncident WHERE IncidentUid='$incidenciaConservacion') <> 1
+    OR (SELECT COUNT(*) FROM inv.PowerContingencyObservation o JOIN inv.ConservationIncident i
+        ON i.ConservationIncidentId=o.ConservationIncidentId WHERE i.IncidentUid='$incidenciaConservacion'
+            AND o.BackupStatus='ACTIVE' AND o.EquipmentRecovered=1) <> 1
+    OR EXISTS (SELECT 1 FROM inv.vw_AvailableBloodUnit WHERE UnitUid='$unidadConservacion')
+    THROW 51940, 'La incidencia no quedó en revisión o la unidad sigue disponible.', 1;
+PRINT 'Verificado: incidencia idempotente y unidad bloqueada.';
+"@
     $inicioPeriodo = [DateTimeOffset]::UtcNow.AddMinutes(-1).ToString('o')
     $registro = Enviar 'donadores' @{ referencia = "Prueba-$sufijo"; nombre = $falso } 201
     $reintento = Enviar 'donadores' @{ referencia = "Prueba-$sufijo"; nombre = $falso } 200
@@ -178,8 +313,13 @@ FROM inv.BloodUnit WHERE UnitUid='$($derivado.uid)';
         Enviar 'solicitudes' @{ uidSolicitudOrigen = [Guid]::NewGuid(); uidPaciente = [Guid]::NewGuid()
             componente = 'ERITROCITOS'; prioridad = 'NORMAL'; cantidad = 1 } 201 'urgencias'
         Enviar 'solicitudes' @{ uidSolicitudOrigen = [Guid]::NewGuid(); uidPaciente = [Guid]::NewGuid()
-            componente = 'ERITROCITOS'; prioridad = 'NORMAL'; cantidad = 1 } 201 'urgencias'
+            componente = 'ERITROCITOS'; prioridad = 'URGENTE'; cantidad = 1 } 201 'urgencias'
     )
+    $cola = Invoke-RestMethod "$uri/api/demo/solicitudes/pendientes" -Headers @{ 'X-Servicio-Simulado' = 'banco-sangre' }
+    $ordenadas = @($cola | Where-Object { $_.folio -eq $solicitudes[0].folio -or $_.folio -eq $solicitudes[1].folio })
+    if ($ordenadas.Count -ne 2 -or $ordenadas[0].folio -ne $solicitudes[1].folio -or $ordenadas[1].folio -ne $solicitudes[0].folio) {
+        throw 'La cola no da prioridad a la solicitud urgente.'
+    }
     foreach ($solicitud in $solicitudes) {
         $solicitudUid = [Guid]::ParseExact($solicitud.folio.Substring(4), 'N')
         $muestraCruce = [Guid]::NewGuid()
@@ -200,7 +340,46 @@ FROM inv.BloodUnit WHERE UnitUid='$($derivado.uid)';
     } finally {
         $cliente.Dispose()
     }
-    $bloqueo = Enviar "$rutaUnidad/bloqueos" @{ codigo = 'PRUEBA'; motivo = 'Bloqueo de verificación' } 200
+    # Espera un ciclo de lectura sin mutaciones para que el primer aviso represente
+    # la revisión actual, no una operación anterior a esta prueba.
+    Start-Sleep -Seconds 6
+    $origenNoAutorizado = [System.Net.WebSockets.ClientWebSocket]::new()
+    $limiteOrigen = [System.Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(10))
+    try {
+        $origenNoAutorizado.Options.SetRequestHeader('Origin', 'http://origen-no-autorizado.test')
+        $aceptado = $false
+        try {
+            $origenNoAutorizado.ConnectAsync([Uri]"ws://127.0.0.1:$numeroPuertoAvisos/ws/inventario", $limiteOrigen.Token).GetAwaiter().GetResult() | Out-Null
+            $aceptado = $true
+        } catch [System.Net.WebSockets.WebSocketException] { }
+        if ($aceptado) { throw 'El servicio aceptó un origen web no autorizado.' }
+    } finally {
+        $origenNoAutorizado.Dispose()
+        $limiteOrigen.Dispose()
+    }
+    $socket = [System.Net.WebSockets.ClientWebSocket]::new()
+    $plazoSocket = [System.Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(30))
+    try {
+        $socket.Options.SetRequestHeader('Origin', 'http://localhost:4200')
+        $socket.ConnectAsync([Uri]"ws://127.0.0.1:$numeroPuertoAvisos/ws/inventario", $plazoSocket.Token).GetAwaiter().GetResult() | Out-Null
+        function RecibirAviso($conexion, $cancelacion) {
+            $datos = [byte[]]::new(256)
+            $fragmento = [ArraySegment[byte]]::new($datos)
+            $recibido = $conexion.ReceiveAsync($fragmento, $cancelacion).GetAwaiter().GetResult()
+            if ($recibido.MessageType -ne [System.Net.WebSockets.WebSocketMessageType]::Text -or -not $recibido.EndOfMessage) {
+                throw 'El servicio devolvió un aviso inesperado.'
+            }
+            $mensaje = [Text.Encoding]::UTF8.GetString($datos, 0, $recibido.Count)
+            if ($mensaje -cne '{"tipo":"inventario.actualizado"}') { throw 'El contenido del aviso no coincide.' }
+        }
+        RecibirAviso $socket $plazoSocket.Token
+        $bloqueo = Enviar "$rutaUnidad/bloqueos" @{ codigo = 'PRUEBA'; motivo = 'Bloqueo de verificación' } 200
+        RecibirAviso $socket $plazoSocket.Token
+        'Verificados: origen WebSocket restringido y aviso tras un cambio confirmado, sin datos clínicos.'
+    } finally {
+        $socket.Dispose()
+        $plazoSocket.Dispose()
+    }
     if ([string]$bloqueo.solicitudesAfectadas[0] -ne [string][Guid]::ParseExact($ganadora.Substring(4), 'N')) {
         throw 'El bloqueo no devuelve la solicitud reservada.'
     }
@@ -225,8 +404,185 @@ FROM inv.BloodUnit WHERE UnitUid='$($derivado.uid)';
     Enviar "$rutaReporte/cierre" @{ resolucion = 'Resolución ficticia' } 204 | Out-Null
     Enviar "$rutaReporte/seguimientos" $seguimiento 409 | Out-Null
     'Verificados por HTTP y SQL: muestras, corrección de resultados, procesamiento, liberación, bloqueo y hemovigilancia.'
+    $pendiente = Enviar 'solicitudes' @{ uidSolicitudOrigen = [Guid]::NewGuid(); uidPaciente = [Guid]::NewGuid()
+        componente = 'ERITROCITOS'; prioridad = 'NORMAL'; cantidad = 4 } 201 'quirofano'
+    $uidDemanda = [Guid]::ParseExact($pendiente.folio.Substring(4), 'N')
+    EjecutarSql "UPDATE req.HospitalRequest SET ReceivedAtUtc='2001-01-15T12:00:00' WHERE RequestUid='$uidDemanda';"
+    $rutaDemanda = "$uri/api/demo/inventario/demanda?desde=2001-01-01T00:00:00Z&hasta=2001-02-01T00:00:00Z"
+    $demanda = @(Invoke-RestMethod $rutaDemanda -Headers @{ 'X-Servicio-Simulado' = 'banco-sangre' })
+    if ($demanda.Count -ne 1 -or $demanda[0].solicitadas -ne 4 -or $demanda[0].entregadas -ne 0 -or $demanda[0].pendientes -ne 4) {
+        throw 'La demanda de la solicitud pendiente es incorrecta.'
+    }
+    $datosCancelacion = @{ uidCancelacionOrigen = [Guid]::NewGuid(); motivo = 'Cancelación de prueba' }
+    $rutaCancelacion = "solicitudes/$($pendiente.folio)/cancelacion"
+    Enviar $rutaCancelacion $datosCancelacion 404 'urgencias' | Out-Null
+    $cancelada = Enviar $rutaCancelacion $datosCancelacion 200 'quirofano'
+    $demandaCancelada = @(Invoke-RestMethod $rutaDemanda -Headers @{ 'X-Servicio-Simulado' = 'banco-sangre' })
+    if ($demandaCancelada[0].solicitadas -ne 4 -or $demandaCancelada[0].pendientes -ne 0) {
+        throw 'La demanda no refleja la cancelación del saldo.'
+    }
+    if ($cancelada.estado -ne 'cancelada' -or $cancelada.canceladas -ne 4 -or $cancelada.pendientesDeEntrega -ne 0) {
+        throw 'El saldo cancelado es incorrecto.'
+    }
+    $repetida = Enviar $rutaCancelacion $datosCancelacion 200 'quirofano'
+    if ($repetida.folio -ne $cancelada.folio -or $repetida.canceladas -ne 4) { throw 'La cancelación no es idempotente.' }
+    Enviar $rutaCancelacion @{ uidCancelacionOrigen = $datosCancelacion.uidCancelacionOrigen; motivo = 'Otro motivo' } 409 'quirofano' | Out-Null
+    Enviar $rutaCancelacion @{ uidCancelacionOrigen = [Guid]::NewGuid(); motivo = 'Repetida' } 409 'quirofano' | Out-Null
+    'Verificados: cancelación, propiedad del folio, saldo, reintento y conflicto de datos.'
+    $unidadDevuelta = [Guid]::NewGuid()
+    $origenSolicitud = [Guid]::NewGuid()
+    $origenEntrega = [Guid]::NewGuid()
+    $muestraEntrega = [Guid]::NewGuid()
+    EjecutarSql @"
+SET NOCOUNT ON;
+DECLARE @actor uniqueidentifier = NEWID(), @solicitud uniqueidentifier, @lista nvarchar(max) = N'["$unidadDevuelta"]';
+INSERT inv.BloodUnit (UnitUid, UnitNumber, ComponentCode, ProductVariantCode, PreservationPolicyId,
+    ABOGroup, RhD, BloodGroupVerifiedAtUtc, CollectedAtUtc, ExpiresAtUtc, Status, CurrentLocationId, CreatedByUid)
+SELECT '$unidadDevuelta','CHECK-RETURN-HTTP','ERITROCITOS','CHECK-SUM', PreservationPolicyId, 'O','POS', SYSUTCDATETIME(),
+    DATEADD(day,-1,SYSUTCDATETIME()),DATEADD(day,1,SYSUTCDATETIME()),'AVAILABLE',
+    (SELECT StorageLocationId FROM inv.StorageLocation WHERE LocationCode='CHECK-SUM'), @actor
+FROM cat.PreservationPolicy WHERE ProductVariantCode='CHECK-SUM';
+DECLARE @paciente uniqueidentifier = NEWID();
+EXEC req.RegisterSupplyRequest 'QUIROFANO', '$origenSolicitud', @paciente, NULL, 'ERITROCITOS', 1, 'URGENTE', NULL, 0x01, @actor;
+SELECT @solicitud = RequestUid FROM req.HospitalRequest WHERE SourceRequestUid='$origenSolicitud';
+INSERT don.Sample (SampleUid, HospitalRequestId, SampleTypeCode, CollectedAtUtc, Status)
+SELECT '$muestraEntrega', HospitalRequestId, 'DEMO', SYSUTCDATETIME(), 'COLLECTED' FROM req.HospitalRequest WHERE RequestUid=@solicitud;
+EXEC req.ApplySupplyOperation 'CRUCE', @solicitud, @lista, @actor, '$muestraEntrega', 1;
+EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor;
+EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion='$origenEntrega';
+"@
+    $folioDeEntrega = (EjecutarSql "SET NOCOUNT ON; SELECT LOWER(REPLACE(CONVERT(varchar(36),DeliveryUid),'-','')) FROM req.Delivery WHERE SourceDeliveryUid='$origenEntrega';" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[0-9a-f]{32}$' } | Select-Object -First 1)
+    if (-not $folioDeEntrega) { throw 'No se obtuvo el folio de la entrega de prueba.' }
+    $rutaDevolucion = "entregas/ENT-$folioDeEntrega/unidades/$unidadDevuelta/devoluciones"
+    $datosDevolucion = @{ idOperacionOrigen = [Guid]::NewGuid(); motivo = 'Devolución ficticia' }
+    Enviar $rutaDevolucion $datosDevolucion 404 'urgencias' | Out-Null
+    $solicitada = Enviar $rutaDevolucion $datosDevolucion 201 'quirofano'
+    $solicitadaOtraVez = Enviar $rutaDevolucion $datosDevolucion 200 'quirofano'
+    if ($solicitada.idRegistro -ne $solicitadaOtraVez.idRegistro) { throw 'El reintento no conservó el acuse de devolución.' }
+    Enviar $rutaDevolucion @{ idOperacionOrigen = $datosDevolucion.idOperacionOrigen; motivo = 'Otro motivo' } 409 'quirofano' | Out-Null
+    $datosRecepcion = @{ idOperacion = [Guid]::NewGuid(); condicion = 'Condición ficticia' }
+    Enviar "devoluciones/$($solicitada.idRegistro)/recepcion" $datosRecepcion 401 'quirofano' | Out-Null
+    Enviar "devoluciones/$($solicitada.idRegistro)/recepcion" $datosRecepcion 201 | Out-Null
+    Enviar "devoluciones/$($solicitada.idRegistro)/recepcion" $datosRecepcion 200 | Out-Null
+    EjecutarSql "IF EXISTS (SELECT 1 FROM inv.vw_AvailableBloodUnit WHERE UnitUid='$unidadDevuelta') THROW 51927,'Devolución disponible antes de liberar',1;"
+    $destinoEnDevolucion = @{ idOperacionOrigen = [Guid]::NewGuid(); destino = 'TRANSFUNDIDA'; informadoEn = [DateTimeOffset]::UtcNow.ToString('o') }
+    Enviar "entregas/ENT-$folioDeEntrega/unidades/$unidadDevuelta/destinos" $destinoEnDevolucion 409 'quirofano' | Out-Null
+    'Verificados: solicitud y recepción en revisión de devolución, pertenencia, reintentos y exclusión de disponibilidad.'
+    $unidadUsada = [Guid]::NewGuid()
+    $origenSolicitudUso = [Guid]::NewGuid()
+    $origenEntregaUso = [Guid]::NewGuid()
+    $muestraUso = [Guid]::NewGuid()
+    EjecutarSql @"
+SET NOCOUNT ON;
+DECLARE @actor uniqueidentifier = NEWID(), @solicitud uniqueidentifier, @paciente uniqueidentifier = NEWID(),
+    @lista nvarchar(max) = N'["$unidadUsada"]';
+INSERT inv.BloodUnit (UnitUid, UnitNumber, ComponentCode, ProductVariantCode, PreservationPolicyId,
+    ABOGroup, RhD, BloodGroupVerifiedAtUtc, CollectedAtUtc, ExpiresAtUtc, Status, CurrentLocationId, CreatedByUid)
+SELECT '$unidadUsada','CHECK-TRANSFUSION','ERITROCITOS','CHECK-SUM', PreservationPolicyId, 'O','POS', SYSUTCDATETIME(),
+    DATEADD(day,-1,SYSUTCDATETIME()),DATEADD(day,1,SYSUTCDATETIME()),'AVAILABLE',
+    (SELECT StorageLocationId FROM inv.StorageLocation WHERE LocationCode='CHECK-SUM'), @actor
+FROM cat.PreservationPolicy WHERE ProductVariantCode='CHECK-SUM';
+EXEC req.RegisterSupplyRequest 'QUIROFANO', '$origenSolicitudUso', @paciente, NULL, 'ERITROCITOS', 1, 'NORMAL', NULL, 0x01, @actor;
+SELECT @solicitud = RequestUid FROM req.HospitalRequest WHERE SourceRequestUid='$origenSolicitudUso';
+INSERT don.Sample (SampleUid, HospitalRequestId, SampleTypeCode, CollectedAtUtc, Status)
+SELECT '$muestraUso', HospitalRequestId, 'DEMO', SYSUTCDATETIME(), 'COLLECTED' FROM req.HospitalRequest WHERE RequestUid=@solicitud;
+EXEC req.ApplySupplyOperation 'CRUCE', @solicitud, @lista, @actor, '$muestraUso', 1;
+EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor;
+EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion='$origenEntregaUso';
+"@
+    $folioUso = (EjecutarSql "SET NOCOUNT ON; SELECT LOWER(REPLACE(CONVERT(varchar(36),DeliveryUid),'-','')) FROM req.Delivery WHERE SourceDeliveryUid='$origenEntregaUso';" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[0-9a-f]{32}$' } | Select-Object -First 1)
+    if (-not $folioUso) { throw 'No se obtuvo el folio de la entrega para la prueba de destino.' }
+    $rutaDestino = "entregas/ENT-$folioUso/unidades/$unidadUsada/destinos"
+    $datosDestino = @{ idOperacionOrigen = [Guid]::NewGuid(); destino = 'TRANSFUNDIDA'; informadoEn = [DateTimeOffset]::UtcNow.ToString('o') }
+    Enviar $rutaDestino $datosDestino 404 'urgencias' | Out-Null
+    $uso = Enviar $rutaDestino $datosDestino 201 'quirofano'
+    $usoRepetido = Enviar $rutaDestino $datosDestino 200 'quirofano'
+    if ($uso.idRegistro -ne $usoRepetido.idRegistro) { throw 'El reintento del destino cambió el acuse.' }
+    Enviar $rutaDestino @{ idOperacionOrigen = $datosDestino.idOperacionOrigen; destino = 'TRANSFUNDIDA'; informadoEn = [DateTimeOffset]::UtcNow.AddDays(-1).ToString('o') } 409 'quirofano' | Out-Null
+    Enviar "entregas/ENT-$folioUso/unidades/$unidadUsada/devoluciones" @{ idOperacionOrigen = [Guid]::NewGuid(); motivo = 'Prueba' } 409 'quirofano' | Out-Null
+    'Verificados: destino TRANSFUNDIDA, pertenencia, reintentos y rechazo de devolución posterior.'
+    $solicitudUso = (EjecutarSql "SET NOCOUNT ON; SELECT LOWER(REPLACE(CONVERT(varchar(36),RequestUid),'-','')) FROM req.HospitalRequest WHERE SourceRequestUid='$origenSolicitudUso';" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[0-9a-f]{32}$' } | Select-Object -First 1)
+    if (-not $solicitudUso) { throw 'No se encontró la solicitud de prueba.' }
+    $rutaEntregas = "$uri/api/demo/solicitudes/SOL-$solicitudUso/entregas"
+    $respuestaEntregas = Invoke-RestMethod $rutaEntregas -Headers @{ 'X-Servicio-Simulado' = 'quirofano' }
+    $entregasConsulta = @($respuestaEntregas | ForEach-Object { $_ })
+    if ($entregasConsulta.Count -ne 1 -or $entregasConsulta[0].folioEntrega -ne "ENT-$folioUso" -or
+        [string]$entregasConsulta[0].unidades[0] -ne [string]$unidadUsada) {
+        throw 'La consulta de entregas no devolvió el folio y la unidad correspondientes.'
+    }
+    $consultaAjena = [System.Net.Http.HttpClient]::new()
+    try {
+        $consultaAjena.DefaultRequestHeaders.Add('X-Servicio-Simulado', 'urgencias')
+        $respuestaAjena = $consultaAjena.GetAsync($rutaEntregas).GetAwaiter().GetResult()
+        try { if ([int]$respuestaAjena.StatusCode -ne 404) { throw "La consulta ajena devolvió $([int]$respuestaAjena.StatusCode), no 404." } }
+        finally { $respuestaAjena.Dispose() }
+    } finally { $consultaAjena.Dispose() }
+    'Verificados: consulta de folio y unidades de entrega y aislamiento por módulo simulado.'
+    $desdeConsumo = [Uri]::EscapeDataString($inicioPeriodo)
+    $hastaConsumo = [Uri]::EscapeDataString([DateTimeOffset]::UtcNow.AddMinutes(1).ToString('o'))
+    $resumen = Invoke-RestMethod "$uri/api/demo/consumo?desde=$desdeConsumo&hasta=$hastaConsumo" -Headers @{ 'X-Servicio-Simulado' = 'banco-sangre' }
+    $consumoQuirofano = @($resumen | Where-Object { $_.modulo -eq 'QUIROFANO' })
+    if ($consumoQuirofano.Count -ne 1 -or $consumoQuirofano[0].entregadas -ne 2 -or
+        $consumoQuirofano[0].devueltasRecibidas -ne 1 -or $consumoQuirofano[0].transfundidas -ne 1) {
+        throw 'El consumo por módulo no distingue las entregas, devoluciones recibidas y transfusiones.'
+    }
+    'Verificados: conteos separados de entregas, devoluciones recibidas y consumo confirmado.'
+    $unidadCarrera = [Guid]::NewGuid()
+    $solicitudCarrera = [Guid]::NewGuid()
+    $entregaCarrera = [Guid]::NewGuid()
+    $muestraCarrera = [Guid]::NewGuid()
+    EjecutarSql @"
+SET NOCOUNT ON;
+DECLARE @actor uniqueidentifier = NEWID(), @paciente uniqueidentifier = NEWID(), @solicitud uniqueidentifier,
+    @lista nvarchar(max) = N'["$unidadCarrera"]';
+INSERT inv.BloodUnit (UnitUid, UnitNumber, ComponentCode, ProductVariantCode, PreservationPolicyId,
+    ABOGroup, RhD, BloodGroupVerifiedAtUtc, CollectedAtUtc, ExpiresAtUtc, Status, CurrentLocationId, CreatedByUid)
+SELECT '$unidadCarrera','CHECK-CARRERA-DESTINO','ERITROCITOS','CHECK-SUM',PreservationPolicyId,'O','POS',SYSUTCDATETIME(),
+    DATEADD(day,-1,SYSUTCDATETIME()),DATEADD(day,1,SYSUTCDATETIME()),'AVAILABLE',
+    (SELECT StorageLocationId FROM inv.StorageLocation WHERE LocationCode='CHECK-SUM'),@actor
+FROM cat.PreservationPolicy WHERE ProductVariantCode='CHECK-SUM';
+EXEC req.RegisterSupplyRequest 'QUIROFANO', '$solicitudCarrera', @paciente, NULL, 'ERITROCITOS', 1, 'NORMAL', NULL, 0x01, @actor;
+SELECT @solicitud=RequestUid FROM req.HospitalRequest WHERE SourceRequestUid='$solicitudCarrera';
+INSERT don.Sample (SampleUid, HospitalRequestId, SampleTypeCode, CollectedAtUtc, Status)
+SELECT '$muestraCarrera',HospitalRequestId,'DEMO',SYSUTCDATETIME(),'COLLECTED' FROM req.HospitalRequest WHERE RequestUid=@solicitud;
+EXEC req.ApplySupplyOperation 'CRUCE', @solicitud, @lista, @actor, '$muestraCarrera', 1;
+EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor;
+EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion='$entregaCarrera';
+"@
+    $folioCarrera = (EjecutarSql "SET NOCOUNT ON; SELECT LOWER(REPLACE(CONVERT(varchar(36),DeliveryUid),'-','')) FROM req.Delivery WHERE SourceDeliveryUid='$entregaCarrera';" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[0-9a-f]{32}$' } | Select-Object -First 1)
+    if (-not $folioCarrera) { throw 'No se encontró el folio para la prueba concurrente.' }
+    $httpCarrera = [System.Net.Http.HttpClient]::new()
+    $httpCarrera.Timeout = [TimeSpan]::FromSeconds(20)
+    $httpCarrera.DefaultRequestHeaders.Add('X-Servicio-Simulado', 'quirofano')
+    $jsonDevolucion = @{ idOperacionOrigen = [Guid]::NewGuid(); motivo = 'Carrera ficticia' } | ConvertTo-Json -Compress
+    $jsonDestino = @{ idOperacionOrigen = [Guid]::NewGuid(); destino = 'TRANSFUNDIDA'; informadoEn = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress
+    $contenidoDevolucion = [System.Net.Http.StringContent]::new($jsonDevolucion, [Text.Encoding]::UTF8, 'application/json')
+    $contenidoDestino = [System.Net.Http.StringContent]::new($jsonDestino, [Text.Encoding]::UTF8, 'application/json')
+    try {
+        $raizCarrera = "$uri/api/demo/entregas/ENT-$folioCarrera/unidades/$unidadCarrera"
+        $tareasCarrera = @($httpCarrera.PostAsync("$raizCarrera/devoluciones", $contenidoDevolucion),
+            $httpCarrera.PostAsync("$raizCarrera/destinos", $contenidoDestino))
+        $respuestasCarrera = @($tareasCarrera | ForEach-Object { $_.GetAwaiter().GetResult() })
+        try {
+            $codigosCarrera = @($respuestasCarrera | ForEach-Object { [int]$_.StatusCode } | Sort-Object)
+            if (($codigosCarrera -join ',') -ne '201,409') { throw "Resultado concurrente inesperado: $codigosCarrera" }
+        } finally { $respuestasCarrera | ForEach-Object { $_.Dispose() } }
+    } finally {
+        $contenidoDevolucion.Dispose()
+        $contenidoDestino.Dispose()
+        $httpCarrera.Dispose()
+    }
+    EjecutarSql @"
+IF (SELECT COUNT(*) FROM req.ReturnRequest rr JOIN req.DeliveryUnit du ON du.DeliveryUnitId=rr.DeliveryUnitId
+    JOIN inv.BloodUnit u ON u.BloodUnitId=du.BloodUnitId WHERE u.UnitUid='$unidadCarrera')
+ + (SELECT COUNT(*) FROM req.UnitOutcome o JOIN req.DeliveryUnit du ON du.DeliveryUnitId=o.DeliveryUnitId
+    JOIN inv.BloodUnit u ON u.BloodUnitId=du.BloodUnitId WHERE u.UnitUid='$unidadCarrera' AND o.OutcomeCode='TRANSFUSED') <> 1
+    THROW 51930, 'Una unidad no puede devolverse y transfundirse al mismo tiempo.', 1;
+"@
+    'Verificada: una devolución y una transfusión simultáneas no se aceptan para la misma unidad.'
 } finally {
     if ($api -and -not $api.HasExited) { Stop-Process -Id $api.Id }
-    Remove-Item -LiteralPath $logApi, $erroresApi -ErrorAction SilentlyContinue
+    if ($avisos -and -not $avisos.HasExited) { Stop-Process -Id $avisos.Id }
+    Remove-Item -LiteralPath $logApi, $erroresApi, $logAvisos, $erroresAvisos -ErrorAction SilentlyContinue
     EjecutarEnSql 'master' "IF DB_ID(N'$basePrueba') IS NOT NULL BEGIN ALTER DATABASE [$basePrueba] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$basePrueba]; END"
 }

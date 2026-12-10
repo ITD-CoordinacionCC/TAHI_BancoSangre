@@ -1,0 +1,32 @@
+using MediatR;
+
+namespace TAHI_BancoSangre.Aplicacion.Suministro;
+
+public interface IDevoluciones
+{
+    Task<Registro<Guid>> SolicitarAsync(string modulo, Guid entrega, Guid unidad, Guid origen, string motivo, CancellationToken token);
+    Task<bool> RecibirAsync(Guid devolucion, Guid operacion, string condicion, CancellationToken token);
+}
+
+public sealed record SolicitarDevolucion(string Modulo, string FolioEntrega, Guid Unidad, Guid IdOperacionOrigen, string? Motivo)
+    : IRequest<Registro<Guid>>;
+public sealed record RecibirDevolucion(Guid Devolucion, Guid IdOperacion, string? Condicion) : IRequest<bool>;
+
+public sealed class SolicitarDevolucionHandler(IDevoluciones devoluciones) : IRequestHandler<SolicitarDevolucion, Registro<Guid>>
+{
+    public Task<Registro<Guid>> Handle(SolicitarDevolucion request, CancellationToken cancellationToken)
+    {
+        var folio = Entrada.Texto(request.FolioEntrega, "folioEntrega");
+        if (!folio.StartsWith("ENT-", StringComparison.OrdinalIgnoreCase) || !Guid.TryParseExact(folio[4..], "N", out var entrega) || entrega == Guid.Empty)
+            throw new EntradaInvalida("folioEntrega", "Indica un folio de entrega válido.");
+        return devoluciones.SolicitarAsync(request.Modulo, entrega, Entrada.Uid(request.Unidad, "unidadUid"),
+            Entrada.Uid(request.IdOperacionOrigen, "idOperacionOrigen"), Entrada.Texto(request.Motivo, "motivo", 500), cancellationToken);
+    }
+}
+
+public sealed class RecibirDevolucionHandler(IDevoluciones devoluciones) : IRequestHandler<RecibirDevolucion, bool>
+{
+    public Task<bool> Handle(RecibirDevolucion request, CancellationToken cancellationToken) =>
+        devoluciones.RecibirAsync(Entrada.Uid(request.Devolucion, "devolucion"), Entrada.Uid(request.IdOperacion, "idOperacion"),
+            Entrada.Texto(request.Condicion, "condicion", 500), cancellationToken);
+}

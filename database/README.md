@@ -2,7 +2,7 @@
 
 ## Preparar la base de desarrollo
 
-Los scripts se aplican en orden numérico. Ejecuta `001_Create_BancoSangreDb.sql` al crear una base de desarrollo. Para una base que ya tiene el esquema inicial, ejecuta `002` a `009`. Con `sqlcmd`, usa `-b` para detener el proceso al primer error.
+Los scripts se aplican en orden numérico. Ejecuta `001_Create_BancoSangreDb.sql` al crear una base de desarrollo. Para una base que ya tiene el esquema inicial, ejecuta `002` a `013`. Con `sqlcmd`, usa `-b` para detener el proceso al primer error.
 
 Para Docker, configura `MSSQL_SA_PASSWORD` en una copia local de `.env.example` fuera del repositorio. Desde esta carpeta, inicia SQL Server y aplica los scripts. El paso `schema` corresponde a una base nueva.
 
@@ -38,14 +38,24 @@ El flujo se habilita en `Development` y conserva la restricción al equipo local
 | CU-08 | `POST /api/demo/inventario/unidades/{uid}/componentes` con `numero`, `componente`, `variante`, `versionPolitica`, `ubicacionUid` y `caducidad`. Crea un componente pendiente de análisis y conserva el vínculo con el origen. |
 | CU-09 | `POST /api/demo/inventario/unidades/{uid}/bloqueos` con `codigo` y `motivo`. La vista de disponibilidad excluye la unidad y la respuesta incluye los UIDs de solicitudes con reserva activa. |
 | CU-10 | `POST /api/demo/inventario/unidades/{uid}/liberacion` con `revisionUid`. Requiere una revisión aprobada y vigente para la versión de la unidad, grupo verificado, caducidad futura, política y ubicación activas, y ausencia de bloqueos y reservas. |
+| CU-14 parcial | `POST /api/demo/inventario/incidencias-conservacion` con `uid`, `equipoUid`, `tipo`, `descripcion` y `unidades` (UIDs identificados manualmente). Registra el incidente y bloquea esas unidades de la ubicación del equipo. Repetir el UID con los mismos datos no duplica el registro. No determina automáticamente qué unidades estuvieron expuestas, ni permite resolver o liberar bloqueos. |
+| Seguimiento de incidencia | `GET /api/demo/inventario/incidencias-conservacion/{uid}` devuelve equipo, descripción, responsable, unidades afectadas, su evaluación y bloqueos activos, y las observaciones de contingencia registradas. Exclusivo del operador simulado. |
+| CU-36 parcial | `POST /api/demo/inventario/incidencias-conservacion/{uid}/contingencia` registra la observación manual de un corte eléctrico mediante `operacionUid`, `estadoRespaldo` (`ACTIVE`, `FAILED` o `UNKNOWN`), `equipoRecuperado` y `notas`. Guarda responsable y fecha; reintentar con los mismos datos no duplica. No activa equipos ni libera unidades; requiere `013`. |
+| CU-38 | `GET /api/demo/inventario/demanda?desde=...&hasta=...` cuenta por componente las solicitudes recibidas en el periodo (inicio incluido y fin excluido), sus unidades entregadas y su saldo actual. Las solicitudes canceladas o rechazadas conservan el total solicitado, pero no suman saldo pendiente. No es un informe histórico a fecha de corte. |
 | CU-32 | `POST /api/demo/hemovigilancia/reportes` con `origenUid`, `tipo`, `descripcion` y las referencias disponibles en `solicitudUid`, `pacienteUid` y `unidades`. Valida las unidades contra las entregas del módulo. |
 | CU-33 | `POST /api/demo/hemovigilancia/reportes/{uid}/seguimientos` con `hallazgos`, `acciones`, `pendiente` y `unidades` opcionales. Conserva el historial. |
 | CU-34 | `POST /api/demo/hemovigilancia/reportes/{uid}/cierre` con `resolucion`. Requiere seguimiento resuelto. |
 | CU-37 | `GET /api/demo/donadores/estadisticas?desde=2026-12-01T00:00:00Z&hasta=2027-01-01T00:00:00Z`. Cuenta donadores únicos con registro, evaluación o extracción en el periodo y devuelve conteos separados de evaluaciones y extracciones. El inicio se incluye y el fin se excluye. |
+| Cancelación | `POST /api/demo/solicitudes/{folio}/cancelacion` con `uidCancelacionOrigen` y `motivo`, usando el módulo simulado propietario del folio. Cancela el saldo, conserva entregas previas y libera reservas; repetir el UID con los mismos datos devuelve el mismo resultado. Requiere la migración `010`. |
+| CU-30 | `POST /api/demo/entregas/{folioEntrega}/unidades/{unidadUid}/devoluciones` con `idOperacionOrigen` (UUID) y `motivo`. Comprueba el módulo, la entrega y la unidad; el reintento idéntico conserva el acuse. Requiere la migración `011`. |
+| CU-31 parcial | `POST /api/demo/devoluciones/{uid}/recepcion` con `idOperacion` (UUID) y `condicion`, usando el operador simulado. Registra fecha y responsable y deja la unidad en revisión y fuera de disponibilidad. La resolución y la liberación posterior dependen del protocolo clínico; no están implementadas. |
+| CU-29 | `POST /api/demo/entregas/{folioEntrega}/unidades/{unidadUid}/destinos` con `idOperacionOrigen` (UUID), `destino: TRANSFUNDIDA` e `informadoEn` en UTC. Requiere la migración `012`. La demostración no admite otros destinos aún. |
+| CU-40 | `GET /api/demo/consumo?desde=...&hasta=...`, con fechas UTC y operador simulado. Por módulo, cuenta unidades entregadas, devueltas físicamente y reportadas como transfundidas; cada cuenta usa la fecha de su propio evento. El inicio se incluye y el fin se excluye. |
+| Entregas de una solicitud | `GET /api/demo/solicitudes/{folio}/entregas` permite al módulo simulado propietario consultar los folios y unidades de sus entregas. Esta ruta es una propuesta de demostración pendiente del acuerdo de integración. |
 
 ## Verificación e integración
 
-El workflow del equipo ejecuta la suite de .NET y un job de integración con SQL Server en Docker. Desde la raíz, compila en Release y ejecuta `./database/checks/Verify-Fase4.ps1` para usar SQL Server nativo con autenticación de Windows. Usa `-Docker` para probar el contenedor local con `MSSQL_SA_PASSWORD` configurada. Usa `-SoloSql` para comprobar los procedimientos sin iniciar la API. La verificación usa datos ficticios y elimina la base temporal al terminar.
+El workflow del equipo ejecuta la suite de .NET y un job de integración con SQL Server en Docker. Desde la raíz, compila en Release y ejecuta `./database/checks/Verify-Fase4.ps1` para usar SQL Server nativo con autenticación de Windows. Usa `-Docker` para probar el contenedor local con `MSSQL_SA_PASSWORD` configurada. Usa `-SoloSql` para comprobar los procedimientos sin iniciar la API. La verificación usa datos ficticios y elimina la base temporal al terminar. El recorrido completo inicia también el servicio de avisos, rechaza un origen no autorizado y comprueba que una modificación confirmada produzca un aviso sin datos clínicos.
 
 Con SQL configurado, el ingreso de inventario recibe `uid`, `donacionUid`, `numero`, `componente`, `variante`, `versionPolitica`, `ubicacionUid` y `caducidad` de un donativo completo. La disponibilidad, solicitudes, cruces, reservas y entregas comparten la primaria. Para cruzar una unidad, primero vincula una muestra con el UID de la solicitud. El folio `SOL-` contiene su UID sin guiones. La entrega de este recorrido requiere cruce compatible, reserva para el folio y elegibilidad vigente de cada unidad. Usa las rutas de inventario para liberaciones y bloqueos con SQL.
 
@@ -55,8 +65,38 @@ Vuelve a ejecutar `007_Suministro.sql` si tu base de desarrollo ya tenía la pri
 
 Configura `Avisos__Clave` con el mismo secreto local de al menos 32 caracteres en la API y en el proyecto `TAHI_BancoSangre.Avisos`. Inicia la API en Development por el puerto 5080 o configura `Avisos__Api` con su URL local. Inicia el servicio de avisos con `dotnet run --project TAHI_BancoSangre.Avisos --urls http://127.0.0.1:5081`. Para un cliente web, configura `Avisos__Origen` con su origen exacto. Conecta a `/ws/inventario` y vuelve a consultar el inventario cuando llegue `inventario.actualizado`. El mensaje carece de datos de pacientes, donadores o unidades.
 
+Para probar el cliente Angular local, configura `Avisos__Origen` como `http://localhost:4200`, inicia la interfaz con `npm start` desde `frontend` y abre esa misma dirección. Selecciona **Consultar inventario**. El servidor de desarrollo redirige la consulta a la API y los avisos al puerto 5081; si usas otro origen, configúralo exactamente en el servicio de avisos. La clave permanece en los servicios, no se envía al navegador. Este cliente es una demostración local, no un mecanismo de autenticación para producción.
+
 Programa `database/jobs/Expire-Inventory.ps1` con una cuenta del rol `BancoSangreExpirationJobRole` y el UID propio del proceso. Cada ejecución procesa hasta 100 vencimientos, registra la acción y cierra sus reservas activas. La disponibilidad y la entrega comprueban la fecha en la primaria aunque el proceso programado se atrase.
 
-La réplica física, la autenticación entre servicios, la entrega anticipada de urgencias, Almacén, recepción y devoluciones siguen sujetos a la integración del equipo. El servicio de avisos y las rutas actuales se configuran para desarrollo local.
+Para Docker se incluye el perfil `caducidad`: ejecuta el procedimiento al iniciar y después cada 300 segundos, con la cuenta y el UID configurados en el archivo local de entorno. Procesa lotes de hasta 100 unidades, reintenta si SQL no responde y conserva un registro limitado. La cuenta debe pertenecer al rol `BancoSangreExpirationJobRole`; no se debe usar `sa` para este proceso. El perfil requiere crear esa cuenta previamente.
+
+El perfil `replica` inicia una segunda instancia SQL Server local en el puerto 14334. Las dos instancias necesitan un grupo de disponibilidad de lectura, certificados, respaldo y una cuenta de lectura configurados por separado; iniciar el contenedor por sí solo no configura la replicación. La primaria atiende escrituras y decisiones de disponibilidad. Las estadísticas de donadores pueden usar `ConnectionStrings__BancoSangreLectura`, con datos posiblemente retrasados; si se configura y falla, la consulta informa el fallo. Este grupo de lectura sin clúster no proporciona conmutación automática ante fallos.
+
+Para levantar los dos contenedores en otro equipo, configura contraseñas distintas para la primaria y la secundaria en un archivo local basado en `.env.example` y ejecuta desde `database`:
+
+```powershell
+docker compose --env-file "$env:LOCALAPPDATA\BancoSangre\dev.env" --profile replica up -d --wait sqlserver replica
+```
+
+El comando anterior solo inicia los contenedores. Después de crear y migrar `BancoSangreDb` como se indicó arriba, ejecuta el instalador desde la raíz del repositorio con Python 3.9 o posterior:
+
+```powershell
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\BancoSangre" | Out-Null
+python database/Configure-ReadReplica.py --secretos "$env:LOCALAPPDATA\BancoSangre\replica-secrets.json"
+```
+
+El instalador es para **instancias locales nuevas** con los nombres y puertos del Compose. Verifica que no exista ya una configuración HADR, certificado maestro o cuenta de lectura, y que la base no exista en la secundaria. Hace un respaldo de la primaria, crea certificados y la cuenta limitada, configura un grupo sin clúster y espera la sincronización. Si algo falla, conserva el respaldo y el estado parcial para revisión; no elimina bases ni intenta reparar configuraciones existentes. El archivo de secretos debe ser nuevo y estar fuera del repositorio; protégelo y nunca lo compartas. La guía de referencia es la [documentación oficial de grupos de disponibilidad de lectura](https://learn.microsoft.com/en-us/sql/linux/sql-server-linux-availability-group-configure-rs).
+
+Para que la API use la cuenta limitada, en la terminal donde se vaya a iniciar establece la conexión de lectura sin imprimir la contraseña:
+
+```powershell
+$credenciales = Get-Content "$env:LOCALAPPDATA\BancoSangre\replica-secrets.json" -Raw | ConvertFrom-Json
+$env:ConnectionStrings__BancoSangreLectura = "Server=127.0.0.1,14334;Database=BancoSangreDb;User ID=$($credenciales.read_user);Password=$($credenciales.read_password);Encrypt=True;TrustServerCertificate=True;ApplicationIntent=ReadOnly"
+```
+
+También se requiere la conexión y el operador de la primaria descritos arriba. La instalación se verificó con dos contenedores y una base ficticia: se comprobó que un cambio llegó a la secundaria y que la cuenta de consulta no puede actualizar datos. El grupo es asíncrono y no ofrece conmutación automática. No ejecutes el instalador sobre una réplica ya configurada ni uses esta configuración de desarrollo para producción.
+
+La autenticación entre servicios, la entrega anticipada de urgencias, Almacén, la recepción de entregas y la resolución clínica de devoluciones siguen pendientes. La solicitud y recepción de devoluciones están disponibles solo en la demostración local; no reincorporan ni liberan unidades. El servicio de avisos y las rutas actuales se configuran para desarrollo local.
 
 El laboratorio usa el catálogo activo y el procesamiento requiere una política vigente. La liberación depende de una revisión generada por el flujo clínico autorizado. El rol de la API puede leer revisiones, con permisos de escritura denegados. Los catálogos y las revisiones del ensayo son ficticios y existen únicamente en la base temporal.

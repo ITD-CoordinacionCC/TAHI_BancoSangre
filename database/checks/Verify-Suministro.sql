@@ -26,11 +26,30 @@ VALUES (@unidad,'CHECK-SUM','ERITROCITOS','CHECK-SUM',@politica,'O','POS',SYSUTC
 SET @unidadId = CONVERT(bigint, SCOPE_IDENTITY());
 IF NOT EXISTS (SELECT 1 FROM inv.vw_AvailableBloodUnit WHERE UnitUid = @unidad)
     THROW 51901, 'Unidad liberada no visible.', 1;
-EXEC req.RegisterSupplyRequest 'URGENCIAS', @origen, @paciente, NULL, 'ERITROCITOS', 1, 'NORMAL', NULL, 0x01, @actor;
+EXEC req.RegisterSupplyRequest 'URGENCIAS', @origen, @paciente, NULL, 'ERITROCITOS', 2, 'URGENTE', NULL, 0x01, @actor;
 SELECT @solicitud = RequestUid FROM req.HospitalRequest WHERE SourceRequestUid = @origen;
 INSERT don.Sample (SampleUid, HospitalRequestId, SampleTypeCode, CollectedAtUtc, Status)
 SELECT @muestra, HospitalRequestId, 'DEMO', SYSUTCDATETIME(), 'COLLECTED'
 FROM req.HospitalRequest WHERE RequestUid = @solicitud;
+BEGIN TRY
+    EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor;
+    THROW 51923, 'La urgencia no debe permitir reservar sin cruce compatible.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51204 THROW;
+END CATCH;
+BEGIN TRY
+    EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion = @comando;
+    THROW 51928, 'La urgencia no debe despacharse con cruce pendiente.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51204 THROW;
+END CATCH;
+IF EXISTS (SELECT 1 FROM req.Delivery WHERE SourceDeliveryUid = @comando)
+    OR NOT EXISTS (SELECT 1 FROM req.vw_RequestBalance WHERE RequestUid = @solicitud AND Delivered = 0 AND Reserved = 0)
+    THROW 51929, 'El rechazo del despacho debe conservar el saldo.', 1;
 EXEC req.ApplySupplyOperation 'CRUCE', @solicitud, @lista, @actor, @muestra, 1;
 EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor;
 EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor;
@@ -64,6 +83,68 @@ EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion
 IF (SELECT COUNT(*) FROM req.Delivery WHERE SourceDeliveryUid = @comando) <> 1
     OR NOT EXISTS (SELECT 1 FROM req.vw_RequestBalance WHERE RequestUid = @solicitud AND Reserved = 0 AND Delivered = 1)
     THROW 51905, 'La entrega no conservó la idempotencia o el saldo.', 1;
+DECLARE @unidadCancelacion uniqueidentifier = NEWID(), @cancelacion uniqueidentifier = NEWID();
+INSERT inv.BloodUnit (UnitUid, UnitNumber, ComponentCode, ProductVariantCode, PreservationPolicyId,
+    ABOGroup, RhD, BloodGroupVerifiedAtUtc, CollectedAtUtc, ExpiresAtUtc, Status, CurrentLocationId, CreatedByUid)
+VALUES (@unidadCancelacion,'CHECK-CANCEL','ERITROCITOS','CHECK-SUM',@politica,'O','POS',SYSUTCDATETIME(),
+    DATEADD(day,-1,SYSUTCDATETIME()),DATEADD(day,1,SYSUTCDATETIME()),'AVAILABLE',@ubicacion,@actor);
+DECLARE @listaCancelacion nvarchar(max) = CONCAT(N'["', @unidadCancelacion, N'"]');
+EXEC req.ApplySupplyOperation 'CRUCE', @solicitud, @listaCancelacion, @actor, @muestra, 1;
+EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @listaCancelacion, @actor;
+EXEC req.CancelSupplyRequest 'URGENCIAS', @solicitud, @cancelacion, N'Prueba parcial', @actor;
+EXEC req.CancelSupplyRequest 'URGENCIAS', @solicitud, @cancelacion, N'Prueba parcial', @actor;
+IF NOT EXISTS (SELECT 1 FROM req.vw_RequestBalance WHERE RequestUid = @solicitud AND Status = 'CANCELLED' AND Delivered = 1 AND Reserved = 0)
+    OR NOT EXISTS (SELECT 1 FROM inv.vw_AvailableBloodUnit WHERE UnitUid = @unidadCancelacion)
+    OR (SELECT COUNT(*) FROM req.RequestCancellation c JOIN req.HospitalRequest r ON r.HospitalRequestId = c.HospitalRequestId
+        WHERE r.RequestUid = @solicitud) <> 1
+    OR NOT EXISTS (SELECT 1 FROM req.RequestCancellationLine cl JOIN req.RequestCancellation c ON c.RequestCancellationId = cl.RequestCancellationId
+        WHERE c.SourceCancellationUid = @cancelacion AND cl.CancelledQuantity = 1)
+    THROW 51920, 'La cancelación parcial no conservó la entrega o no liberó la reserva.', 1;
+BEGIN TRY
+    EXEC req.CancelSupplyRequest 'URGENCIAS', @solicitud, @cancelacion, N'Motivo diferente', @actor;
+    THROW 51921, 'El mismo UID con datos diferentes debió causar conflicto.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51203 THROW;
+END CATCH;
+BEGIN TRY
+    EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @listaCancelacion, @actor;
+    THROW 51922, 'Una solicitud cancelada no debe permitir nuevas reservas.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51203 THROW;
+END CATCH;
+UPDATE inv.BloodUnit SET Status = 'DISCARDED' WHERE UnitUid = @unidadCancelacion;
+DECLARE @entrega uniqueidentifier = (SELECT DeliveryUid FROM req.Delivery WHERE SourceDeliveryUid = @comando),
+    @origenDevolucion uniqueidentifier = NEWID(), @uidDevolucion uniqueidentifier, @recepcion uniqueidentifier = NEWID();
+EXEC req.RequestUnitReturn 'URGENCIAS', @entrega, @unidad, @origenDevolucion, N'Prueba de devolución';
+SELECT @uidDevolucion = ReturnRequestUid FROM req.ReturnRequest WHERE SourceReturnUid = @origenDevolucion;
+EXEC req.RequestUnitReturn 'URGENCIAS', @entrega, @unidad, @origenDevolucion, N'Prueba de devolución';
+-- Simula un estado de inventario incorrecto para verificar la exclusión adicional de devoluciones abiertas.
+UPDATE inv.BloodUnit SET Status = 'AVAILABLE' WHERE UnitUid = @unidad;
+IF (SELECT COUNT(*) FROM req.ReturnRequest WHERE SourceReturnUid = @origenDevolucion) <> 1
+    OR EXISTS (SELECT 1 FROM inv.vw_AvailableBloodUnit WHERE UnitUid = @unidad)
+    THROW 51924, 'La solicitud de devolución duplicó o dejó disponible la unidad.', 1;
+EXEC req.ReceiveUnitReturn @uidDevolucion, @recepcion, N'Condición ficticia', @actor;
+EXEC req.ReceiveUnitReturn @uidDevolucion, @recepcion, N'Condición ficticia', @actor;
+IF NOT EXISTS (SELECT 1 FROM req.ReturnRequest WHERE ReturnRequestUid = @uidDevolucion AND Status = 'RECEIVED_FOR_REVIEW'
+    AND ReceivedByUid = @actor AND ObservedCondition = N'Condición ficticia')
+    OR EXISTS (SELECT 1 FROM inv.vw_AvailableBloodUnit WHERE UnitUid = @unidad)
+    THROW 51925, 'La recepción debe conservar la unidad fuera de disponibilidad.', 1;
+UPDATE inv.BloodUnit SET Status = 'DELIVERED' WHERE UnitUid = @unidad;
+INSERT req.UnitOutcome (DeliveryUnitId, SourceOutcomeUid, OutcomeCode, ReportedAtUtc, ReportedByUid)
+SELECT DeliveryUnitId, NEWID(), 'TRANSFUSED', SYSUTCDATETIME(), @actor FROM req.DeliveryUnit WHERE BloodUnitId = @unidadId;
+BEGIN TRY
+    DECLARE @otraOperacion uniqueidentifier = NEWID();
+    EXEC req.RequestUnitReturn 'URGENCIAS', @entrega, @unidad, @otraOperacion, N'Prueba';
+    THROW 51926, 'No se debe devolver una unidad transfundida.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51232 THROW;
+END CATCH;
 IF (SELECT Revision FROM intg.InventoryRevision WHERE Id = 1) <= @revision
     THROW 51906, 'La revisión de inventario no cambió.', 1;
 SELECT @revision = Revision FROM intg.InventoryRevision WHERE Id = 1;

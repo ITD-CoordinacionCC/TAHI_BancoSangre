@@ -31,7 +31,9 @@ WHERE u.Status = 'AVAILABLE'
     AND u.ExpiresAtUtc > SYSUTCDATETIME()
     AND p.EffectiveFromUtc <= SYSUTCDATETIME()
     AND (p.EffectiveToUtc IS NULL OR p.EffectiveToUtc > SYSUTCDATETIME())
-    AND NOT EXISTS (SELECT 1 FROM inv.UnitBlock b WHERE b.BloodUnitId = u.BloodUnitId AND b.ReleasedAtUtc IS NULL);
+    AND NOT EXISTS (SELECT 1 FROM inv.UnitBlock b WHERE b.BloodUnitId = u.BloodUnitId AND b.ReleasedAtUtc IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM req.DeliveryUnit du JOIN req.ReturnRequest r ON r.DeliveryUnitId = du.DeliveryUnitId
+        WHERE du.BloodUnitId = u.BloodUnitId AND r.Status IN ('REQUESTED', 'RECEIVED_FOR_REVIEW'));
 GO
 CREATE OR ALTER VIEW inv.vw_AvailableBloodUnit
 AS

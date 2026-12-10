@@ -1,5 +1,9 @@
 {
-  "/api/estado": {
+  "/api/**": {
     "target": "http://localhost:5080"
+  },
+  "/ws/inventario": {
+    "target": "http://localhost:5081",
+    "ws": true
   }
 }

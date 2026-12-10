@@ -26,7 +26,11 @@ public static class AplicacionWeb
         typeof(RegistrarMuestraHandler), typeof(GuardarResultadoHandler), typeof(ProcesarComponenteHandler),
         typeof(BloquearComponenteHandler), typeof(LiberarComponenteHandler), typeof(ReportarEventoAdversoHandler),
         typeof(RegistrarSeguimientoAdversoHandler), typeof(CerrarEventoAdversoHandler),
-        typeof(ConsultarRevisionInventarioHandler), typeof(IngresarUnidadSqlHandler)
+        typeof(ConsultarRevisionInventarioHandler), typeof(IngresarUnidadSqlHandler), typeof(CancelarSolicitudHandler),
+        typeof(SolicitarDevolucionHandler), typeof(RecibirDevolucionHandler), typeof(ConsultarColaSolicitudesHandler),
+        typeof(ReportarTransfusionHandler), typeof(ConsultarConsumoHandler), typeof(ConsultarEntregasSolicitudHandler),
+        typeof(RegistrarIncidenciaConservacionHandler), typeof(RegistrarObservacionContingenciaHandler),
+        typeof(ConsultarIncidenciaConservacionHandler), typeof(ConsultarDemandaHandler)
     ];
 
     public static WebApplication Crear(WebApplicationOptions opciones)
@@ -60,6 +64,8 @@ public static class AplicacionWeb
                 builder.Services.AddScoped<ILaboratorio>(_ => new LaboratorioSqlServer(primaria!, operador));
                 builder.Services.AddScoped<IHemovigilancia>(_ => new HemovigilanciaSqlServer(primaria!, operador));
                 builder.Services.AddScoped<IProcesamiento>(_ => new ProcesamientoSqlServer(primaria!, operador));
+                builder.Services.AddScoped<IIncidenciasConservacion>(_ => new IncidenciasConservacionSqlServer(primaria!, operador));
+                builder.Services.AddScoped<IDemandaInventario>(_ => new DemandaInventarioSqlServer(primaria!));
                 builder.Services.AddScoped<IRevisionInventario>(_ => new RevisionInventarioSqlServer(primaria!));
                 builder.Services.AddScoped(_ => new InventarioSqlServer(primaria!, operador));
                 builder.Services.AddScoped<IInventarioLectura>(sp => sp.GetRequiredService<InventarioSqlServer>());
@@ -68,6 +74,12 @@ public static class AplicacionWeb
                     sp.GetRequiredService<TimeProvider>()));
                 builder.Services.AddScoped<ISolicitudes>(sp => sp.GetRequiredService<SuministroSqlServer>());
                 builder.Services.AddScoped<ISuministro>(sp => sp.GetRequiredService<SuministroSqlServer>());
+                builder.Services.AddScoped<ICancelacionSolicitud>(sp => sp.GetRequiredService<SuministroSqlServer>());
+                builder.Services.AddScoped<IDevoluciones>(_ => new DevolucionesSqlServer(primaria!, operador));
+                builder.Services.AddScoped<IColaSolicitudes>(_ => new ColaSolicitudesSqlServer(primaria!));
+                builder.Services.AddScoped<IDestinosEntrega>(_ => new DestinosEntregaSqlServer(primaria!, operador));
+                builder.Services.AddScoped<IConsumoModulos>(_ => new ConsumoModulosSqlServer(primaria!));
+                builder.Services.AddScoped<IEntregasSolicitud>(_ => new EntregasSolicitudSqlServer(primaria!));
                 builder.Services.AddScoped<IEstadisticasDonadores>(
                     _ => new EstadisticasDonadoresSqlServer(string.IsNullOrWhiteSpace(replica) ? primaria! : replica));
             }
@@ -89,6 +101,8 @@ public static class AplicacionWeb
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            var limiteDemo = desarrollo && int.TryParse(builder.Configuration["Demostracion:LimitePorMinuto"], out var limite)
+                ? Math.Clamp(limite, 1, 1000) : 60;
             foreach (var politica in new[] { "estado", EndpointsDemostracion.PoliticaLimite })
             {
                 options.AddPolicy(politica, context =>
@@ -96,7 +110,7 @@ public static class AplicacionWeb
                         context.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "sin-ip",
                         _ => new FixedWindowRateLimiterOptions
                         {
-                            PermitLimit = 60,
+                            PermitLimit = politica == EndpointsDemostracion.PoliticaLimite ? limiteDemo : 60,
                             Window = TimeSpan.FromMinutes(1)
                         }));
             }

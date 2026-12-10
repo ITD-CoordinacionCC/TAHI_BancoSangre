@@ -8,8 +8,26 @@ using TAHI_BancoSangre.Aplicacion.Suministro;
 
 namespace TAHI_BancoSangre.Infraestructura.SqlServer;
 
-public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProvider reloj) : ISolicitudes, ISuministro
+public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProvider reloj) : ISolicitudes, ISuministro, ICancelacionSolicitud
 {
+    public async Task<EstadoSolicitud> CancelarAsync(string modulo, string folio, Guid uidOrigen, string motivo, CancellationToken token)
+    {
+        await using var conexion = new SqlConnection(primaria);
+        await using var comando = Procedimiento(conexion, "req.CancelSupplyRequest");
+        Agregar(comando, "@modulo", SqlDbType.VarChar, Modulo(modulo), 20);
+        Agregar(comando, "@solicitud", SqlDbType.UniqueIdentifier, LeerFolio(folio, "SOL"));
+        Agregar(comando, "@origen", SqlDbType.UniqueIdentifier, uidOrigen);
+        Agregar(comando, "@motivo", SqlDbType.NVarChar, motivo, 500);
+        try
+        {
+            await conexion.OpenAsync(token);
+            await using var lector = await comando.ExecuteReaderAsync(token);
+            await lector.ReadAsync(token);
+            return LeerEstado(lector);
+        }
+        catch (SqlException error) when (error.Number is 51201 or 51203) { throw Traducir(error); }
+    }
+
     public Task<Registro<EstadoSolicitud>> RegistrarAsync(string modulo, DatosSolicitud datos, CancellationToken token) =>
         RegistrarAsync(modulo, datos.UidSolicitudOrigen, datos.UidPaciente, datos.UidTriage, datos.Componente,
             datos.Cantidad, datos.Prioridad, null, token);

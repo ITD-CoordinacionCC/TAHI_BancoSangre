@@ -5,6 +5,7 @@ using TAHI_BancoSangre.Aplicacion;
 using TAHI_BancoSangre.Aplicacion.Donadores;
 using TAHI_BancoSangre.Aplicacion.Inventario;
 using TAHI_BancoSangre.Aplicacion.Solicitudes;
+using TAHI_BancoSangre.Aplicacion.Suministro;
 
 namespace TAHI_BancoSangre.Api.Demostracion;
 
@@ -49,7 +50,7 @@ internal static partial class EndpointsDemostracion
             }
             catch (DbException error)
             {
-                app.Logger.LogError("Error SQL {Codigo} en {Operacion}.", error.ErrorCode,
+                app.Logger.LogError("Error SQL {Codigo} en {Operacion}.", error is Microsoft.Data.SqlClient.SqlException sql ? sql.Number : error.ErrorCode,
                     context.HttpContext.GetEndpoint()?.DisplayName);
                 return Results.Problem(statusCode: 503, title: "No se pudo completar la operación en la base de datos.");
             }
@@ -74,8 +75,50 @@ internal static partial class EndpointsDemostracion
 
         if (sqlHabilitado)
         {
+            MapearCancelacion(demo);
+            MapearDevoluciones(demo);
+            demo.MapGet("/solicitudes/pendientes", async (HttpContext contexto, ISender sender, CancellationToken token) =>
+                EsOperadorBanco(contexto)
+                    ? Results.Ok(await sender.Send(new ConsultarColaSolicitudes(), token))
+                    : ModuloRequerido());
+            demo.MapGet("/consumo", async (DateTimeOffset desde, DateTimeOffset hasta, HttpContext contexto,
+                ISender sender, CancellationToken token) => EsOperadorBanco(contexto)
+                    ? Results.Ok(await sender.Send(new ConsultarConsumo(desde, hasta), token))
+                    : ModuloRequerido());
+            demo.MapGet("/solicitudes/{folio}/entregas", async (string folio, HttpContext contexto, ISender sender, CancellationToken token) =>
+            {
+                if (ObtenerModulo(contexto) is not { } modulo) return ModuloRequerido();
+                var entregas = await sender.Send(new ConsultarEntregasSolicitud(modulo, folio), token);
+                return entregas is null ? Results.NotFound() : Results.Ok(entregas);
+            });
             MapearHemovigilancia(demo);
             MapearProcesamiento(demo);
+            demo.MapGet("/inventario/demanda", async (DateTimeOffset desde, DateTimeOffset hasta,
+                HttpContext contexto, ISender sender, CancellationToken token) => EsOperadorBanco(contexto)
+                    ? Results.Ok(await sender.Send(new ConsultarDemanda(desde, hasta), token))
+                    : ModuloRequerido());
+            demo.MapPost("/inventario/incidencias-conservacion", async (RegistrarIncidenciaConservacion entrada,
+                HttpContext contexto, ISender sender, CancellationToken token) =>
+            {
+                if (!EsOperadorBanco(contexto)) return ModuloRequerido();
+                await sender.Send(entrada, token);
+                return Results.Ok(new { entrada.Uid, Estado = "EN_REVISION" });
+            });
+            demo.MapPost("/inventario/incidencias-conservacion/{uid:guid}/contingencia", async (Guid uid,
+                ContingenciaEntrada entrada, HttpContext contexto, ISender sender, CancellationToken token) =>
+            {
+                if (!EsOperadorBanco(contexto)) return ModuloRequerido();
+                await sender.Send(new RegistrarObservacionContingencia(uid, entrada.OperacionUid,
+                    entrada.EstadoRespaldo, entrada.EquipoRecuperado, entrada.Notas), token);
+                return Results.Ok(new { entrada.OperacionUid });
+            });
+            demo.MapGet("/inventario/incidencias-conservacion/{uid:guid}", async (Guid uid,
+                HttpContext contexto, ISender sender, CancellationToken token) =>
+            {
+                if (!EsOperadorBanco(contexto)) return ModuloRequerido();
+                var detalle = await sender.Send(new ConsultarIncidenciaConservacion(uid), token);
+                return detalle is null ? Results.NotFound() : Results.Ok(detalle);
+            });
             demo.MapPost("/laboratorio/muestras", async (
                 MuestraEntrada entrada, HttpContext contexto, ISender sender, CancellationToken token) =>
             {
@@ -192,6 +235,8 @@ internal static partial class EndpointsDemostracion
 
     private static IResult ModuloRequerido() =>
         Results.Problem(statusCode: 401, title: "Selecciona un módulo simulado válido.");
+
+    private sealed record ContingenciaEntrada(Guid OperacionUid, string? EstadoRespaldo, bool? EquipoRecuperado, string? Notas);
 
     private static string? ObtenerModulo(HttpContext context) =>
         context.Request.Headers["X-Servicio-Simulado"].ToString() switch
