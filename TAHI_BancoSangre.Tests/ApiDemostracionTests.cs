@@ -24,12 +24,12 @@ public sealed partial class ApiDemostracionTests
         Assert.Equal(HttpStatusCode.OK, historial.StatusCode);
 
         var uidUnidad = Guid.NewGuid();
-        using var ingreso = await cliente.PostAsJsonAsync("/api/demo/inventario/ingresos", new { Uid = uidUnidad, Componente = "PLASMA", Ubicacion = "A1", Caducidad = "2027-12-31T12:00:00Z" });
+        using var ingreso = await cliente.PostAsJsonAsync("/api/demo/inventario/ingresos", new { Uid = uidUnidad, Componente = "PLASMA_FRESCO_CONGELADO", Ubicacion = "A1", Caducidad = "2027-12-31T12:00:00Z" });
         Assert.Equal(HttpStatusCode.Created, ingreso.StatusCode);
         var inventario = await cliente.GetFromJsonAsync<JsonElement>("/api/demo/inventario?estado=pendienteLiberacion");
         Assert.Contains(inventario.GetProperty("unidades").EnumerateArray(), unidad => unidad.GetProperty("uid").GetGuid() == uidUnidad);
 
-        var entrada = new NuevaSolicitud(Guid.NewGuid(), Guid.NewGuid(), "PLASMA", 2, "urgente");
+        var entrada = new NuevaSolicitud(Guid.NewGuid(), Guid.NewGuid(), "PLASMA_FRESCO_CONGELADO", 2, "urgente");
         var acuse = await EnviarYLeerAcuse(cliente, "quirofano", entrada);
         Assert.Equal(HttpStatusCode.Created, acuse.Estado);
         Assert.NotNull(acuse.Ubicacion);
@@ -47,18 +47,18 @@ public sealed partial class ApiDemostracionTests
         await using var app = CrearHost();
         await app.StartAsync();
         using var cliente = CrearCliente(app);
-        var entrada = new { Uid = Guid.NewGuid(), Componente = "plasma", Ubicacion = "A1", Caducidad = "2027-12-31T12:00:00Z" };
+        var entrada = new { Uid = Guid.NewGuid(), Componente = "plasma_fresco_congelado", Ubicacion = "A1", Caducidad = "2027-12-31T12:00:00Z" };
 
         using var registro = await cliente.PostAsJsonAsync("/api/demo/inventario/ingresos", entrada);
         Assert.Equal(HttpStatusCode.Created, registro.StatusCode);
         using var repetido = await cliente.PostAsJsonAsync("/api/demo/inventario/ingresos", entrada);
         Assert.Equal(HttpStatusCode.Conflict, repetido.StatusCode);
-        var inventario = await cliente.GetFromJsonAsync<JsonElement>("/api/demo/inventario?componente=plasma&estado=pendienteLiberacion");
+        var inventario = await cliente.GetFromJsonAsync<JsonElement>("/api/demo/inventario?componente=plasma_fresco_congelado&estado=pendienteLiberacion");
         var unidad = Assert.Single(inventario.GetProperty("unidades").EnumerateArray());
         Assert.Equal(entrada.Uid, unidad.GetProperty("uid").GetGuid());
         Assert.Equal("A1", unidad.GetProperty("ubicacion").GetString());
         Assert.Equal(0, inventario.GetProperty("conteo").GetProperty("disponibles").GetInt32());
-        using var invalida = await cliente.PostAsJsonAsync("/api/demo/inventario/ingresos", new { Uid = Guid.NewGuid(), Componente = "PLASMA", Ubicacion = "A1" });
+        using var invalida = await cliente.PostAsJsonAsync("/api/demo/inventario/ingresos", new { Uid = Guid.NewGuid(), Componente = "PLASMA_FRESCO_CONGELADO", Ubicacion = "A1" });
         Assert.Equal(HttpStatusCode.BadRequest, invalida.StatusCode);
     }
 
@@ -68,7 +68,7 @@ public sealed partial class ApiDemostracionTests
         await using var app = CrearHost();
         await app.StartAsync();
         using var cliente = CrearCliente(app);
-        var entrada = new { Uid = Guid.NewGuid(), Componente = "PLASMA", Ubicacion = "A1", Caducidad = "2027-12-31T12:00:00Z" };
+        var entrada = new { Uid = Guid.NewGuid(), Componente = "PLASMA_FRESCO_CONGELADO", Ubicacion = "A1", Caducidad = "2027-12-31T12:00:00Z" };
 
         var respuestas = await Task.WhenAll(
             cliente.PostAsJsonAsync("/api/demo/inventario/ingresos", entrada),
@@ -163,7 +163,7 @@ public sealed partial class ApiDemostracionTests
         await using var app = CrearHost();
         await app.StartAsync();
         using var cliente = CrearCliente(app);
-        var entrada = new NuevaSolicitud(Guid.Parse("20000000-0000-4000-8000-000000000001"), Guid.Parse("30000000-0000-4000-8000-000000000001"), "PLASMA", 0, "urgente");
+        var entrada = new NuevaSolicitud(Guid.Parse("20000000-0000-4000-8000-000000000001"), Guid.Parse("30000000-0000-4000-8000-000000000001"), "PLASMA_FRESCO_CONGELADO", 0, "urgente");
 
         using var sinModulo = await cliente.PostAsJsonAsync("/api/demo/solicitudes", entrada);
         Assert.Equal(HttpStatusCode.Unauthorized, sinModulo.StatusCode);
@@ -196,6 +196,34 @@ public sealed partial class ApiDemostracionTests
 
         Assert.Equal(HttpStatusCode.BadRequest, respuesta.StatusCode);
         Assert.Empty(await respuesta.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Catalogo_RechazaComponentesDesconocidosYDistingueUnComponenteSinExistencias()
+    {
+        await using var app = CrearHost();
+        await app.StartAsync();
+        using var cliente = CrearCliente(app);
+        const string desconocido = "NO_CATALOGADO";
+        var entrada = new NuevaSolicitud(Guid.NewGuid(), Guid.NewGuid(), desconocido, 1, "NORMAL");
+        using var inicial = await EnviarSolicitud(cliente, "quirofano", entrada);
+        Assert.Equal(HttpStatusCode.BadRequest, inicial.StatusCode);
+        Assert.True((await inicial.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").TryGetProperty("componente", out _));
+
+        var origen = await EnviarYLeerAcuse(cliente, "quirofano", entrada with { Componente = "crioprecipitado" });
+        Assert.Equal(HttpStatusCode.Created, origen.Estado);
+        var adicional = new NuevaSolicitudAdicional(Guid.NewGuid(), desconocido, 1, "NORMAL");
+        using var respuestaAdicional = await Llamar(cliente, HttpMethod.Post,
+            $"/api/demo/solicitudes/{origen.Folio}/adicionales", "quirofano", adicional);
+        Assert.Equal(HttpStatusCode.BadRequest, respuestaAdicional.StatusCode);
+
+        using var consultaInvalida = await Llamar(cliente, HttpMethod.Get,
+            $"/api/demo/disponibilidad?componente={desconocido}", "quirofano");
+        Assert.Equal(HttpStatusCode.BadRequest, consultaInvalida.StatusCode);
+        using var sinExistencias = await Llamar(cliente, HttpMethod.Get,
+            "/api/demo/disponibilidad?componente=crioprecipitado", "quirofano");
+        Assert.Equal(HttpStatusCode.OK, sinExistencias.StatusCode);
+        Assert.Equal(0, (await sinExistencias.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("disponibles").GetInt32());
     }
 
     [Fact]
@@ -245,7 +273,7 @@ public sealed partial class ApiDemostracionTests
         await using var app = CrearHost();
         await app.StartAsync();
         using var cliente = CrearCliente(app);
-        var entrada = new NuevaSolicitud(Guid.NewGuid(), Guid.NewGuid(), "PLASMA", 2, "urgente");
+        var entrada = new NuevaSolicitud(Guid.NewGuid(), Guid.NewGuid(), "PLASMA_FRESCO_CONGELADO", 2, "urgente");
         var acuse = await EnviarYLeerAcuse(cliente, modulo, entrada);
         Assert.Equal(HttpStatusCode.Created, acuse.Estado);
         Assert.NotNull(acuse.Ubicacion);
@@ -266,12 +294,12 @@ public sealed partial class ApiDemostracionTests
         using var cliente = CrearCliente(app);
         var uid = Guid.NewGuid();
         using var sinUbicacion = await cliente.PostAsJsonAsync("/api/demo/inventario/ingresos",
-            new { Uid = uid, Componente = "PLASMA", Ubicacion = " ", Caducidad = "2027-12-31T12:00:00Z" });
+            new { Uid = uid, Componente = "PLASMA_FRESCO_CONGELADO", Ubicacion = " ", Caducidad = "2027-12-31T12:00:00Z" });
         Assert.Equal(HttpStatusCode.BadRequest, sinUbicacion.StatusCode);
         var error = await sinUbicacion.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(error.GetProperty("errors").TryGetProperty("ubicacion", out _));
         using var uidVacio = await cliente.PostAsJsonAsync("/api/demo/inventario/ingresos",
-            new { Uid = Guid.Empty, Componente = "PLASMA", Ubicacion = "A1", Caducidad = "2027-12-31T12:00:00Z" });
+            new { Uid = Guid.Empty, Componente = "PLASMA_FRESCO_CONGELADO", Ubicacion = "A1", Caducidad = "2027-12-31T12:00:00Z" });
         Assert.Equal(HttpStatusCode.BadRequest, uidVacio.StatusCode);
         var inventario = await cliente.GetFromJsonAsync<JsonElement>("/api/demo/inventario?estado=pendienteLiberacion");
         Assert.Empty(inventario.GetProperty("unidades").EnumerateArray());

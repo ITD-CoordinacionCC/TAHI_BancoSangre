@@ -39,11 +39,11 @@ $donador = @{ referencia = 'EJEMPLO-01'; nombre = 'Persona ficticia' } | Convert
 $registro = Invoke-RestMethod -Method Post -Uri "$api/donadores" -ContentType 'application/json' -Body $donador
 Invoke-RestMethod -Uri "$api/donadores/$($registro.uid)/historial"
 
-$unidad = @{ uid = [guid]::NewGuid().ToString(); componente = 'PLASMA'; ubicacion = 'A1'; caducidad = '2027-12-31T12:00:00Z' } | ConvertTo-Json
+$unidad = @{ uid = [guid]::NewGuid().ToString(); componente = 'PLASMA_FRESCO_CONGELADO'; ubicacion = 'A1'; caducidad = '2027-12-31T12:00:00Z' } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri "$api/inventario/ingresos" -ContentType 'application/json' -Body $unidad
 Invoke-RestMethod -Uri "$api/inventario?estado=pendienteLiberacion"
 
-$solicitud = @{ uidSolicitudOrigen = [guid]::NewGuid().ToString(); uidPaciente = [guid]::NewGuid().ToString(); componente = 'PLASMA'; cantidad = 2; prioridad = 'URGENTE' } | ConvertTo-Json
+$solicitud = @{ uidSolicitudOrigen = [guid]::NewGuid().ToString(); uidPaciente = [guid]::NewGuid().ToString(); componente = 'PLASMA_FRESCO_CONGELADO'; cantidad = 2; prioridad = 'URGENTE' } | ConvertTo-Json
 $cabecera = @{ 'X-Servicio-Simulado' = 'quirofano' }
 $acuse = Invoke-RestMethod -Method Post -Uri "$api/solicitudes" -Headers $cabecera -ContentType 'application/json' -Body $solicitud
 Invoke-RestMethod -Uri "$api/solicitudes/$($acuse.folio)" -Headers $cabecera

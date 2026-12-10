@@ -877,6 +877,59 @@ IF (SELECT COUNT(*) FROM req.DeliveryUnit du JOIN inv.BloodUnit u ON u.BloodUnit
         throw 'Las devoluciones alteraron el saldo histórico de la solicitud original.'
     }
     'Verificados: autorización anticipada, seguimiento, idempotencia, tres disposiciones y nuevo despacho con historial.'
+
+    EjecutarSql "INSERT cat.ComponentType (ComponentCode, DisplayName, IsActive) VALUES ('CATALOGO_INACTIVO', N'Componente de prueba', 0);"
+    $consultaDisponibilidad = "$uri/api/demo/disponibilidad?componente="
+    foreach ($componente in @('NO_CATALOGADO', 'CATALOGO_INACTIVO')) {
+        $datosSinCatalogo = @{ uidSolicitudOrigen=[Guid]::NewGuid(); uidPaciente=[Guid]::NewGuid()
+            componente=$componente; cantidad=1; prioridad='NORMAL' }
+        Enviar 'solicitudes' $datosSinCatalogo 400 'quirofano' | Out-Null
+        $disponibilidadInvalida = Invoke-WebRequest "$consultaDisponibilidad$componente" -Headers $h -SkipHttpErrorCheck
+        if ($disponibilidadInvalida.StatusCode -ne 400) { throw "Se aceptó en disponibilidad el componente $componente." }
+    }
+    $sinExistencias = Invoke-RestMethod "${consultaDisponibilidad}CRIOPRECIPITADO" -Headers $h
+    if ($sinExistencias.componente -ne 'CRIOPRECIPITADO' -or $sinExistencias.disponibles -ne 0) {
+        throw 'Un componente activo sin existencias debe devolver un conteo válido de cero.'
+    }
+
+    $quirofanoRevision = @{ 'X-Servicio-Simulado' = 'quirofano' }
+    $origenRevision = [Guid]::NewGuid()
+    $solicitudRevision = Enviar 'solicitudes' @{
+        uidSolicitudOrigen=$origenRevision; uidPaciente=[Guid]::NewGuid()
+        componente='ERITROCITOS'; cantidad=1; prioridad='NORMAL'
+    } 201 'quirofano'
+    $rutaRevision = "$uri/api/demo/solicitudes/$($solicitudRevision.folio)"
+    $sinMotivo = Invoke-RestMethod $rutaRevision -Headers $quirofanoRevision
+    if ($sinMotivo.PSObject.Properties['motivo']) { throw 'Un folio recién recibido no debe incluir motivo.' }
+    EjecutarSql @"
+DECLARE @id bigint = (SELECT HospitalRequestId FROM req.HospitalRequest
+    WHERE SourceRequestUid='$origenRevision' AND SourceModuleCode='QUIROFANO');
+DECLARE @ahora datetime2(3) = SYSUTCDATETIME();
+UPDATE req.HospitalRequest SET Status='CORRECTION_REQUIRED' WHERE HospitalRequestId=@id;
+INSERT req.RequestStatusHistory (HospitalRequestId, PreviousStatus, NewStatus, ChangedAtUtc, ChangedByUid, Reason)
+VALUES (@id, 'RECEIVED', 'CORRECTION_REQUIRED', @ahora, NEWID(), N'Motivo anterior');
+INSERT req.RequestStatusHistory (HospitalRequestId, PreviousStatus, NewStatus, ChangedAtUtc, ChangedByUid, Reason)
+VALUES (@id, 'CORRECTION_REQUIRED', 'CORRECTION_REQUIRED', @ahora, NEWID(), N'Corrige la referencia de la solicitud ficticia.');
+"@
+    $requiereCorreccion = Invoke-RestMethod $rutaRevision -Headers $quirofanoRevision
+    if ($requiereCorreccion.estado -ne 'requiere_correccion' -or
+        $requiereCorreccion.motivo -ne 'Corrige la referencia de la solicitud ficticia.' -or $requiereCorreccion.pendientesDeEntrega -ne 1) {
+        throw 'La consulta no devolvió el motivo vigente de corrección.'
+    }
+    EjecutarSql @"
+DECLARE @id bigint = (SELECT HospitalRequestId FROM req.HospitalRequest
+    WHERE SourceRequestUid='$origenRevision' AND SourceModuleCode='QUIROFANO');
+UPDATE req.HospitalRequest SET Status='REJECTED' WHERE HospitalRequestId=@id;
+INSERT req.RequestStatusHistory (HospitalRequestId, PreviousStatus, NewStatus, ChangedAtUtc, ChangedByUid, Reason)
+VALUES (@id, 'CORRECTION_REQUIRED', 'REJECTED', SYSUTCDATETIME(), NEWID(), N'Rechazo de prueba de la solicitud ficticia.');
+"@
+    $rechazada = Invoke-RestMethod $rutaRevision -Headers $quirofanoRevision
+    if ($rechazada.estado -ne 'rechazada' -or $rechazada.motivo -ne 'Rechazo de prueba de la solicitud ficticia.' -or
+        $rechazada.pendientesDeEntrega -ne 0) { throw 'La consulta no devolvió el motivo de rechazo y su saldo.' }
+    $rechazoAjeno = Invoke-WebRequest $rutaRevision -Headers @{ 'X-Servicio-Simulado'='urgencias' } -SkipHttpErrorCheck
+    if ($rechazoAjeno.StatusCode -ne 404) { throw 'Otro módulo pudo consultar el folio rechazado.' }
+    'Verificados: validación del catálogo activo y motivo vigente en la consulta de corrección o rechazo.'
+
 } finally {
     if ($api -and -not $api.HasExited) { Stop-Process -Id $api.Id }
     if ($avisos -and -not $avisos.HasExited) { Stop-Process -Id $avisos.Id }

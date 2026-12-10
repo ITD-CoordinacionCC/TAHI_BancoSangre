@@ -856,6 +856,7 @@ components:
         pendientesDeEntrega: {type: integer, minimum: 0}
         canceladas: {type: integer, minimum: 0}
         folioOriginal: {type: string, minLength: 1, maxLength: 128}
+        motivo: {type: string, minLength: 1, maxLength: 500, description: Motivo registrado del rechazo o corrección requerida.}
         entregas:
           description: Presente al consultar un folio. Incluye solo las entregas de ese folio.
           type: array

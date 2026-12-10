@@ -35,6 +35,9 @@ public sealed record EstadoSolicitud(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<EntregaSuministro>? Entregas { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Motivo { get; init; }
 }
 
 public interface ISolicitudes

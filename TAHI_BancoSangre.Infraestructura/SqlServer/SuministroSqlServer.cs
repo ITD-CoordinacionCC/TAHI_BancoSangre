@@ -70,9 +70,17 @@ public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProv
         if (!IntentarLeerFolio(folio, "SOL", out var uid))
             return null;
         const string sql = """
-            SELECT b.*, e.DeliveryUid, u.UnitUid
+            SELECT b.*, e.DeliveryUid, u.UnitUid,
+                CASE WHEN historial.NewStatus = r.Status THEN NULLIF(LTRIM(RTRIM(historial.Reason)), N'') END AS Motivo
             FROM req.vw_RequestBalance b
             JOIN req.HospitalRequest r ON r.RequestUid = b.RequestUid
+            OUTER APPLY (
+                SELECT TOP (1) h.NewStatus, h.Reason
+                FROM req.RequestStatusHistory h
+                WHERE h.HospitalRequestId = r.HospitalRequestId
+                    AND r.Status IN ('REJECTED', 'CORRECTION_REQUIRED')
+                ORDER BY h.ChangedAtUtc DESC, h.RequestStatusHistoryId DESC
+            ) historial
             LEFT JOIN req.Delivery e ON e.HospitalRequestId = r.HospitalRequestId AND e.Status <> 'CANCELLED'
             LEFT JOIN req.DeliveryUnit du ON du.DeliveryId = e.DeliveryId
             LEFT JOIN inv.BloodUnit u ON u.BloodUnitId = du.BloodUnitId
@@ -89,6 +97,8 @@ public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProv
             return null;
 
         var estado = LeerEstado(lector);
+        var motivoColumna = lector.GetOrdinal("Motivo");
+        var motivo = lector.IsDBNull(motivoColumna) ? null : lector.GetString(motivoColumna);
         var entregaColumna = lector.GetOrdinal("DeliveryUid");
         var unidadColumna = lector.GetOrdinal("UnitUid");
         var unidadesPorEntrega = new Dictionary<Guid, List<Guid>>();
@@ -105,6 +115,7 @@ public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProv
 
         return estado with
         {
+            Motivo = motivo,
             Entregas = unidadesPorEntrega.Select(x => new EntregaSuministro(Folio("ENT", x.Key), estado.Folio, x.Value)).ToArray()
         };
     }
@@ -114,8 +125,11 @@ public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProv
     {
         ValidarComponente(componente);
         const string sql = """
-            SELECT COUNT(*) FROM inv.vw_AvailableBloodUnit WHERE ComponentCode = @componente
-            AND (@grupo IS NULL OR ABOGroup = @grupo) AND (@rh IS NULL OR RhD = @rh);
+            SELECT (SELECT COUNT(*) FROM inv.vw_AvailableBloodUnit u
+                WHERE u.ComponentCode = c.ComponentCode
+                    AND (@grupo IS NULL OR u.ABOGroup = @grupo) AND (@rh IS NULL OR u.RhD = @rh))
+            FROM cat.ComponentType c
+            WHERE c.ComponentCode = @componente AND c.IsActive = 1;
             """;
         await using var conexion = new SqlConnection(primaria);
         await using var comando = new SqlCommand(sql, conexion);
@@ -123,7 +137,8 @@ public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProv
         Agregar(comando, "@grupo", SqlDbType.VarChar, grupo, 2);
         Agregar(comando, "@rh", SqlDbType.VarChar, rh switch { "POSITIVO" => "POS", "NEGATIVO" => "NEG", _ => null }, 3);
         await conexion.OpenAsync(token);
-        var cantidad = (int)(await comando.ExecuteScalarAsync(token))!;
+        if (await comando.ExecuteScalarAsync(token) is not int cantidad)
+            throw new EntradaInvalida("componente", "El componente no está habilitado.");
         return new Disponibilidad(componente, cantidad, reloj.GetUtcNow());
     }
 

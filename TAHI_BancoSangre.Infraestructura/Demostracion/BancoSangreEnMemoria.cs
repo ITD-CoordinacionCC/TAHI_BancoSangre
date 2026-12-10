@@ -24,7 +24,7 @@ public sealed partial class BancoSangreEnMemoria : IInventarioLectura, IInventar
             new(Guid.NewGuid(), "ERITROCITOS", EstadoUnidad.Disponible, "DEMO", caducidadFicticia, "O", "POSITIVO"),
             new(Guid.NewGuid(), "ERITROCITOS", EstadoUnidad.Reservada, "DEMO", caducidadFicticia, "O", "POSITIVO"),
             new(Guid.NewGuid(), "ERITROCITOS", EstadoUnidad.Bloqueada, "DEMO", caducidadFicticia, "O", "POSITIVO"),
-            new(Guid.NewGuid(), "PLASMA", EstadoUnidad.Disponible, "DEMO", caducidadFicticia)
+            new(Guid.NewGuid(), "PLASMA_FRESCO_CONGELADO", EstadoUnidad.Disponible, "DEMO", caducidadFicticia)
         ];
         unidades = iniciales.ToDictionary(unidad => unidad.Uid);
     }
@@ -49,6 +49,7 @@ public sealed partial class BancoSangreEnMemoria : IInventarioLectura, IInventar
 
     public Disponibilidad ConsultarDisponibilidad(string componente, string? grupo, string? rh)
     {
+        ValidarComponenteDemo(componente);
         lock (puerta)
         {
             var ahora = reloj.GetUtcNow();
@@ -112,6 +113,12 @@ public sealed partial class BancoSangreEnMemoria : IInventarioLectura, IInventar
             bloqueos.Add(unidadUid, bloqueo);
             return bloqueo;
         }
+    }
+
+    private static void ValidarComponenteDemo(string componente)
+    {
+        if (componente is not ("ERITROCITOS" or "PLASMA_FRESCO_CONGELADO" or "PLAQUETAS" or "CRIOPRECIPITADO"))
+            throw new EntradaInvalida("componente", "El componente no está habilitado.");
     }
 
     private UnidadInventario BuscarUnidad(Guid uid) => unidades.TryGetValue(uid, out var unidad)

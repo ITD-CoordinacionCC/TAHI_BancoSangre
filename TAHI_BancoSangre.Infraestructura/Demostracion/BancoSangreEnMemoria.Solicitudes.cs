@@ -55,6 +55,7 @@ public sealed partial class BancoSangreEnMemoria
             return new(estado, previa.Estado);
         }
 
+        ValidarComponenteDemo(datos.Componente);
         var folio = $"SOL-{Guid.NewGuid():N}";
         var nueva = new EstadoSolicitud(folio, "recibida", datos.Cantidad, 0, 0, datos.Cantidad, 0, folioOriginal);
         var registrada = new SolicitudRegistrada(modulo, datos, nueva);

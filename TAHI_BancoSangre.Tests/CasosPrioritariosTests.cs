@@ -73,7 +73,7 @@ public sealed class CasosPrioritariosTests
     public async Task Cu21_ReenvioEsIdempotenteYElIdDeOrigenEsLocalAlModulo()
     {
         var handler = new RecibirSolicitudHandler(new BancoSangreEnMemoria(TimeProvider.System));
-        var entrada = new NuevaSolicitud(Guid.Parse("20000000-0000-4000-8000-000000000001"), Guid.Parse("30000000-0000-4000-8000-000000000001"), "PLASMA", 2, "urgente");
+        var entrada = new NuevaSolicitud(Guid.Parse("20000000-0000-4000-8000-000000000001"), Guid.Parse("30000000-0000-4000-8000-000000000001"), "PLASMA_FRESCO_CONGELADO", 2, "urgente");
         var creacion = await handler.Handle(new RecibirSolicitud("urgencias", entrada), CancellationToken.None);
         var reenvio = await handler.Handle(new RecibirSolicitud("urgencias", entrada), CancellationToken.None);
         var otroModulo = await handler.Handle(new RecibirSolicitud("quirofano", entrada), CancellationToken.None);
@@ -92,7 +92,7 @@ public sealed class CasosPrioritariosTests
     public async Task Cu21_CantidadInvalida_RechazaLaEntrada()
     {
         var handler = new RecibirSolicitudHandler(new BancoSangreEnMemoria(TimeProvider.System));
-        var entrada = new NuevaSolicitud(Guid.Parse("20000000-0000-4000-8000-000000000001"), Guid.Parse("30000000-0000-4000-8000-000000000001"), "PLASMA", 0, "urgente");
+        var entrada = new NuevaSolicitud(Guid.Parse("20000000-0000-4000-8000-000000000001"), Guid.Parse("30000000-0000-4000-8000-000000000001"), "PLASMA_FRESCO_CONGELADO", 0, "urgente");
         var error = await Assert.ThrowsAsync<EntradaInvalida>(() =>
             handler.Handle(new RecibirSolicitud("urgencias", entrada), CancellationToken.None));
 
@@ -103,7 +103,7 @@ public sealed class CasosPrioritariosTests
     public async Task Cu22_SoloElModuloEmisorPuedeConsultarSuFolio()
     {
         var repositorio = new BancoSangreEnMemoria(TimeProvider.System);
-        var nueva = new DatosSolicitud(Guid.Parse("20000000-0000-4000-8000-000000000001"), Guid.Parse("30000000-0000-4000-8000-000000000001"), "PLASMA", 2, "URGENTE", null);
+        var nueva = new DatosSolicitud(Guid.Parse("20000000-0000-4000-8000-000000000001"), Guid.Parse("30000000-0000-4000-8000-000000000001"), "PLASMA_FRESCO_CONGELADO", 2, "URGENTE", null);
         var registrada = repositorio.Registrar("urgencias", nueva);
         var handler = new ConsultarSolicitudHandler(repositorio);
 
