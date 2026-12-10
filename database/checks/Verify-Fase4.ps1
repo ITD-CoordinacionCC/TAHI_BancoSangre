@@ -453,6 +453,17 @@ EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion
 "@
     $folioDeEntrega = (EjecutarSql "SET NOCOUNT ON; SELECT LOWER(REPLACE(CONVERT(varchar(36),DeliveryUid),'-','')) FROM req.Delivery WHERE SourceDeliveryUid='$origenEntrega';" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[0-9a-f]{32}$' } | Select-Object -First 1)
     if (-not $folioDeEntrega) { throw 'No se obtuvo el folio de la entrega de prueba.' }
+    $rutaRecepcionEntrega = "entregas/ENT-$folioDeEntrega/unidades/$unidadDevuelta/recepcion"
+    $datosAcuse = @{ idOperacionOrigen = [Guid]::NewGuid(); resultado = 'DAMAGED'; notas = 'Daño ficticio' }
+    Enviar $rutaRecepcionEntrega $datosAcuse 404 'urgencias' | Out-Null
+    Enviar $rutaRecepcionEntrega @{ idOperacionOrigen = [Guid]::NewGuid(); resultado = 'MISSING' } 400 'quirofano' | Out-Null
+    $acuse = Enviar $rutaRecepcionEntrega $datosAcuse 201 'quirofano'
+    $acuseRepetido = Enviar $rutaRecepcionEntrega $datosAcuse 200 'quirofano'
+    if (-not $acuse.recepcionUid -or $acuse.recepcionUid -ne $acuseRepetido.recepcionUid) {
+        throw 'El reintento perdió el acuse de recepción.'
+    }
+    Enviar $rutaRecepcionEntrega @{ idOperacionOrigen = $datosAcuse.idOperacionOrigen; resultado = 'RECEIVED' } 409 'quirofano' | Out-Null
+    EjecutarSql "IF NOT EXISTS (SELECT 1 FROM req.Delivery WHERE SourceDeliveryUid='$origenEntrega' AND Status='PARTIAL_RECEIPT') THROW 51955,'La diferencia de recepción no quedó registrada',1;"
     $rutaDevolucion = "entregas/ENT-$folioDeEntrega/unidades/$unidadDevuelta/devoluciones"
     $datosDevolucion = @{ idOperacionOrigen = [Guid]::NewGuid(); motivo = 'Devolución ficticia' }
     Enviar $rutaDevolucion $datosDevolucion 404 'urgencias' | Out-Null
@@ -465,7 +476,14 @@ EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion
     Enviar "devoluciones/$($solicitada.idRegistro)/recepcion" $datosRecepcion 201 | Out-Null
     Enviar "devoluciones/$($solicitada.idRegistro)/recepcion" $datosRecepcion 200 | Out-Null
     EjecutarSql "IF EXISTS (SELECT 1 FROM inv.vw_AvailableBloodUnit WHERE UnitUid='$unidadDevuelta') THROW 51927,'Devolución disponible antes de liberar',1;"
-    $destinoEnDevolucion = @{ idOperacionOrigen = [Guid]::NewGuid(); destino = 'TRANSFUNDIDA'; informadoEn = [DateTimeOffset]::UtcNow.ToString('o') }
+    function ObtenerHoraSqlUtc {
+        $hora = EjecutarSql "SET NOCOUNT ON; SELECT CONVERT(varchar(33), CONVERT(datetime2(3), SYSUTCDATETIME()), 126) + 'Z';" |
+            ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$' } |
+            Select-Object -First 1
+        if (-not $hora) { throw 'No se pudo consultar la hora UTC de SQL Server.' }
+        return $hora
+    }
+    $destinoEnDevolucion = @{ idOperacionOrigen = [Guid]::NewGuid(); destino = 'TRANSFUNDIDA'; informadoEn = (ObtenerHoraSqlUtc) }
     Enviar "entregas/ENT-$folioDeEntrega/unidades/$unidadDevuelta/destinos" $destinoEnDevolucion 409 'quirofano' | Out-Null
     $rutaDetalleDevolucion = "$uri/api/demo/devoluciones/$($solicitada.idRegistro)"
     $detalleDevolucion = Invoke-RestMethod $rutaDetalleDevolucion -Headers @{ 'X-Servicio-Simulado' = 'banco-sangre' }
@@ -501,8 +519,17 @@ EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion
 "@
     $folioUso = (EjecutarSql "SET NOCOUNT ON; SELECT LOWER(REPLACE(CONVERT(varchar(36),DeliveryUid),'-','')) FROM req.Delivery WHERE SourceDeliveryUid='$origenEntregaUso';" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[0-9a-f]{32}$' } | Select-Object -First 1)
     if (-not $folioUso) { throw 'No se obtuvo el folio de la entrega para la prueba de destino.' }
+    Enviar "entregas/ENT-$folioUso/unidades/$unidadUsada/recepcion" @{
+        idOperacionOrigen = [Guid]::NewGuid(); resultado = 'RECEIVED'
+    } 201 'quirofano' | Out-Null
+    EjecutarSql "IF NOT EXISTS (SELECT 1 FROM req.Delivery WHERE SourceDeliveryUid='$origenEntregaUso' AND Status='RECEIVED') THROW 51956,'No se confirmó la entrega completa',1;"
     $rutaDestino = "entregas/ENT-$folioUso/unidades/$unidadUsada/destinos"
-    $datosDestino = @{ idOperacionOrigen = [Guid]::NewGuid(); destino = 'TRANSFUNDIDA'; informadoEn = [DateTimeOffset]::UtcNow.ToString('o') }
+    foreach ($fechaInvalida in ([DateTimeOffset]::UtcNow.AddDays(-1)), ([DateTimeOffset]::UtcNow.AddDays(1))) {
+        Enviar $rutaDestino @{
+            idOperacionOrigen = [Guid]::NewGuid(); destino = 'TRANSFUNDIDA'; informadoEn = $fechaInvalida.ToString('o')
+        } 400 'quirofano' | Out-Null
+    }
+    $datosDestino = @{ idOperacionOrigen = [Guid]::NewGuid(); destino = 'TRANSFUNDIDA'; informadoEn = (ObtenerHoraSqlUtc) }
     Enviar $rutaDestino $datosDestino 404 'urgencias' | Out-Null
     $uso = Enviar $rutaDestino $datosDestino 201 'quirofano'
     $usoRepetido = Enviar $rutaDestino $datosDestino 200 'quirofano'
@@ -512,6 +539,27 @@ EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion
     'Verificados: destino TRANSFUNDIDA, pertenencia, reintentos y rechazo de devolución posterior.'
     $solicitudUso = (EjecutarSql "SET NOCOUNT ON; SELECT LOWER(REPLACE(CONVERT(varchar(36),RequestUid),'-','')) FROM req.HospitalRequest WHERE SourceRequestUid='$origenSolicitudUso';" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[0-9a-f]{32}$' } | Select-Object -First 1)
     if (-not $solicitudUso) { throw 'No se encontró la solicitud de prueba.' }
+    $reporteEntrega = @{ origenUid=[Guid]::NewGuid(); tipo='POSIBLE_EVENTO_ADVERSO'; descripcion='Evento ficticio';
+        folioEntrega="ENT-$folioUso"; folioSolicitud="SOL-$solicitudUso"; unidades=@($unidadUsada) }
+    Enviar $rutaReportes $reporteEntrega 404 'urgencias' | Out-Null
+    $reporteUnidadAjena = $reporteEntrega.Clone()
+    $reporteUnidadAjena.unidades = @($unidadDevuelta)
+    Enviar $rutaReportes $reporteUnidadAjena 409 'quirofano' | Out-Null
+    $reporteGuardado = Enviar $rutaReportes $reporteEntrega 201 'quirofano'
+    $reporteDuplicado = Enviar $rutaReportes $reporteEntrega 200 'quirofano'
+    if (-not $reporteGuardado.uid -or $reporteGuardado.uid -ne $reporteDuplicado.uid) {
+        throw 'El reintento por entrega no conservó el acuse de hemovigilancia.'
+    }
+    EjecutarSql @"
+IF NOT EXISTS (SELECT 1 FROM req.HemovigilanceReport h JOIN req.Delivery d ON d.DeliveryId=h.DeliveryId
+    JOIN req.HemovigilanceReportUnit hu ON hu.HemovigilanceReportId=h.HemovigilanceReportId
+    JOIN inv.BloodUnit u ON u.BloodUnitId=hu.BloodUnitId
+    WHERE h.ReportUid='$($reporteGuardado.uid)' AND h.ReportedByUid='$env:Persistencia__OperadorDemoUid'
+      AND d.SourceDeliveryUid='$origenEntregaUso' AND h.HospitalRequestId=d.HospitalRequestId
+      AND h.SourceModuleCode='QUIROFANO' AND u.UnitUid='$unidadUsada')
+    THROW 51971,'No se conservó la trazabilidad de hemovigilancia',1;
+"@
+    'Verificado: hemovigilancia por entrega, rechazo de referencias ajenas y acuse idempotente.'
     $rutaSolicitudUso = "$uri/api/demo/solicitudes/SOL-$solicitudUso"
     $consultaSolicitudUso = Invoke-RestMethod $rutaSolicitudUso -Headers @{ 'X-Servicio-Simulado' = 'quirofano' }
     if ($consultaSolicitudUso.entregas.Count -ne 1 -or $consultaSolicitudUso.entregas[0].folioEntrega -ne "ENT-$folioUso" -or
@@ -570,7 +618,7 @@ EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion
     $httpCarrera.Timeout = [TimeSpan]::FromSeconds(20)
     $httpCarrera.DefaultRequestHeaders.Add('X-Servicio-Simulado', 'quirofano')
     $jsonDevolucion = @{ idOperacionOrigen = [Guid]::NewGuid(); motivo = 'Carrera ficticia' } | ConvertTo-Json -Compress
-    $jsonDestino = @{ idOperacionOrigen = [Guid]::NewGuid(); destino = 'TRANSFUNDIDA'; informadoEn = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress
+    $jsonDestino = @{ idOperacionOrigen = [Guid]::NewGuid(); destino = 'TRANSFUNDIDA'; informadoEn = (ObtenerHoraSqlUtc) } | ConvertTo-Json -Compress
     $contenidoDevolucion = [System.Net.Http.StringContent]::new($jsonDevolucion, [Text.Encoding]::UTF8, 'application/json')
     $contenidoDestino = [System.Net.Http.StringContent]::new($jsonDestino, [Text.Encoding]::UTF8, 'application/json')
     try {

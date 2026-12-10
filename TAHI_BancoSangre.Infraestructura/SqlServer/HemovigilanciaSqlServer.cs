@@ -20,6 +20,7 @@ public sealed class HemovigilanciaSqlServer(string primaria, Guid operador) : IH
             JOIN req.HospitalRequest r ON r.HospitalRequestId = d.HospitalRequestId
             WHERE du.BloodUnitId = u.BloodUnitId AND d.Status <> 'CANCELLED'
                 AND r.SourceModuleCode = @modulo
+                AND (@entregaId IS NULL OR d.DeliveryId = @entregaId)
                 AND (@solicitudId IS NULL OR r.HospitalRequestId = @solicitudId)
                 AND (@paciente IS NULL OR r.PatientUid = @paciente)
         );
@@ -33,9 +34,9 @@ public sealed class HemovigilanciaSqlServer(string primaria, Guid operador) : IH
 
     private const string BloquearReporte = """
         DECLARE @reporteId bigint, @estado varchar(20), @modulo varchar(20),
-            @solicitudId bigint, @paciente uniqueidentifier;
+            @solicitudId bigint, @entregaId bigint, @paciente uniqueidentifier;
         SELECT @reporteId = HemovigilanceReportId, @estado = Status, @modulo = SourceModuleCode,
-            @solicitudId = HospitalRequestId, @paciente = PatientUid
+            @solicitudId = HospitalRequestId, @entregaId = DeliveryId, @paciente = PatientUid
         FROM req.HemovigilanceReport WITH (UPDLOCK, HOLDLOCK) WHERE ReportUid = @reporte;
         IF @reporteId IS NULL
             THROW 51110, 'Reporte inexistente.', 1;
@@ -49,7 +50,7 @@ public sealed class HemovigilanciaSqlServer(string primaria, Guid operador) : IH
             SET NOCOUNT ON;
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
-            DECLARE @reporteId bigint, @uid uniqueidentifier, @anterior binary(32), @solicitudId bigint;
+            DECLARE @reporteId bigint, @uid uniqueidentifier, @anterior binary(32), @solicitudId bigint, @entregaId bigint;
             SELECT @reporteId = HemovigilanceReportId, @uid = ReportUid, @anterior = PayloadHash
             FROM req.HemovigilanceReport WITH (UPDLOCK, HOLDLOCK)
             WHERE SourceModuleCode = @modulo AND SourceReportUid = @origen;
@@ -59,7 +60,19 @@ public sealed class HemovigilanciaSqlServer(string primaria, Guid operador) : IH
                 SELECT @uid, CASE WHEN @anterior = @hash THEN 1 ELSE 2 END;
                 RETURN;
             END;
-            IF @solicitud IS NOT NULL
+            IF @entrega IS NOT NULL
+            BEGIN
+                SELECT @entregaId=d.DeliveryId, @solicitudId=r.HospitalRequestId,
+                    @paciente=COALESCE(@paciente,r.PatientUid)
+                FROM req.Delivery d
+                JOIN req.HospitalRequest r ON r.HospitalRequestId=d.HospitalRequestId
+                WHERE d.DeliveryUid=@entrega AND d.Status<>'CANCELLED' AND r.SourceModuleCode=@modulo
+                    AND (@solicitud IS NULL OR r.RequestUid=@solicitud)
+                    AND (@paciente IS NULL OR r.PatientUid=@paciente);
+                IF @entregaId IS NULL
+                    THROW 51111, 'Entrega ajena, inexistente o con referencias incompatibles.', 1;
+            END
+            ELSE IF @solicitud IS NOT NULL
             BEGIN
                 SELECT @solicitudId = HospitalRequestId, @paciente = COALESCE(@paciente, PatientUid)
                 FROM req.HospitalRequest
@@ -70,9 +83,10 @@ public sealed class HemovigilanciaSqlServer(string primaria, Guid operador) : IH
             END;
             DECLARE @nuevo table (Id bigint, Uid uniqueidentifier);
             INSERT req.HemovigilanceReport (SourceModuleCode, SourceReportUid, HospitalRequestId, PatientUid,
-                EventTypeCode, Description, Status, ReportedAtUtc, PayloadHash)
+                EventTypeCode, Description, Status, ReportedAtUtc, PayloadHash, DeliveryId, ReportedByUid)
             OUTPUT inserted.HemovigilanceReportId, inserted.ReportUid INTO @nuevo
-            VALUES (@modulo, @origen, @solicitudId, @paciente, @tipo, @descripcion, 'OPEN', SYSUTCDATETIME(), @hash);
+            VALUES (@modulo, @origen, @solicitudId, @paciente, @tipo, @descripcion, 'OPEN', SYSUTCDATETIME(), @hash,
+                @entregaId, @operador);
             SELECT @reporteId = Id, @uid = Uid FROM @nuevo;
             """ + "\n" + VincularUnidades + "\n" + """
             COMMIT TRANSACTION;
@@ -83,6 +97,8 @@ public sealed class HemovigilanciaSqlServer(string primaria, Guid operador) : IH
         Uid(comando, "@origen", datos.OrigenUid);
         Uid(comando, "@solicitud", datos.SolicitudUid);
         Uid(comando, "@paciente", datos.PacienteUid);
+        Uid(comando, "@entrega", datos.EntregaUid);
+        Uid(comando, "@operador", operador);
         comando.Parameters.Add("@modulo", SqlDbType.VarChar, 20).Value = datos.Modulo;
         comando.Parameters.Add("@tipo", SqlDbType.VarChar, 40).Value = datos.Tipo;
         Texto(comando, "@descripcion", datos.Descripcion);
@@ -173,7 +189,7 @@ public sealed class HemovigilanciaSqlServer(string primaria, Guid operador) : IH
     private static Exception Traducir(int codigo) => codigo switch
     {
         51110 => new RecursoNoEncontrado("No se encontró el reporte."),
-        51111 => new RecursoNoEncontrado("No se encontró una solicitud del módulo que coincida con esas referencias."),
+        51111 => new RecursoNoEncontrado("No se encontró una entrega o solicitud del módulo que coincida con las referencias."),
         51112 => new ConflictoSuministro("Una unidad indicada no corresponde a las entregas del reporte."),
         51113 => new ConflictoSuministro("El reporte ya está cerrado."),
         _ => new ConflictoSuministro("Completa el seguimiento antes de cerrar el reporte.")

@@ -77,6 +77,7 @@ internal static partial class EndpointsDemostracion
         {
             MapearCancelacion(demo);
             MapearDevoluciones(demo);
+            MapearRecepciones(demo);
             demo.MapGet("/solicitudes/pendientes", async (HttpContext contexto, ISender sender, CancellationToken token) =>
                 EsOperadorBanco(contexto)
                     ? Results.Ok(await sender.Send(new ConsultarColaSolicitudes(), token))

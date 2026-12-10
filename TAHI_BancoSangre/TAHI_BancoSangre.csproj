@@ -8,6 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="TAHI_BancoSangre.Tests" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
     <ProjectReference Include="..\TAHI_BancoSangre.Aplicacion\TAHI_BancoSangre.Aplicacion.csproj" />
     <ProjectReference Include="..\TAHI_BancoSangre.Dominio\TAHI_BancoSangre.Dominio.csproj" />
     <ProjectReference Include="..\TAHI_BancoSangre.Infraestructura\TAHI_BancoSangre.Infraestructura.csproj" />

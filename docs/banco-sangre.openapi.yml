@@ -1,8 +1,10 @@
 openapi: "3.1.1"
 info:
   title: "Integración de Banco de Sangre"
-  version: "0.1.0"
-  description: "Contrato de fase 1 para revisión con Urgencias, Quirófano y Piso Hospitalario. Las operaciones aquí descritas son propuestas."
+  version: "0.2.0"
+  description: >-
+    Contrato con Urgencias, Quirófano y Piso Hospitalario.
+    La guía de integración de fase 5 enumera las rutas implementadas y sus permisos.
 security:
   -
     ServicioBearer: []
@@ -245,7 +247,7 @@ paths:
       tags:
         - "Entregas"
       summary: "CU-28 Confirmar recepción"
-      description: "Operación sujeta a confirmar con el servicio receptor. Una diferencia queda registrada para seguimiento."
+      description: "Requiere banco-sangre.recepciones. Registra todas las unidades en una transacción y deja las omitidas como faltantes. Si falta alguna unidad, indica una observación."
       parameters:
         -
           name: "folioEntrega"
@@ -406,7 +408,7 @@ paths:
       tags:
         - "Hemovigilancia"
       summary: "CU-32 Reportar un posible evento adverso"
-      description: "El contenido mínimo y el manejo de referencias incompletas se acuerdan con los servicios receptores."
+      description: "Requiere banco-sangre.hemovigilancia. Registra un posible evento adverso. Las referencias aportadas deben corresponder al módulo emisor y ser consistentes entre sí."
       requestBody:
         required: true
         content:
@@ -432,6 +434,8 @@ paths:
           "$ref": "#/components/responses/SinAutenticacion"
         "403":
           "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
         "409":
           "$ref": "#/components/responses/Conflicto"
         "429":
@@ -443,7 +447,8 @@ components:
     ServicioBearer:
       type: "http"
       scheme: "bearer"
-      description: "Autenticación de servicio propuesta. El emisor de credenciales y la asignación de permisos deben acordarse."
+      bearerFormat: "JWT"
+      description: "Token de acceso at+jwt firmado por el emisor configurado. El módulo se identifica por el claim sub y sus permisos por scope."
   schemas:
     Problema:
       type: "object"
@@ -620,6 +625,10 @@ components:
         canceladas:
           type: "integer"
           minimum: 0
+        entregas:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Entrega"
         motivo:
           type: "string"
           minLength: 1
@@ -656,10 +665,10 @@ components:
       properties:
         idOperacionOrigen:
           type: "string"
-          minLength: 1
-          maxLength: 128
+          format: "uuid"
         unidadesRecibidas:
           type: "array"
+          maxItems: 50
           uniqueItems: true
           items:
             type: "string"
@@ -677,15 +686,14 @@ components:
       properties:
         idOperacionOrigen:
           type: "string"
-          minLength: 1
-          maxLength: 128
+          format: "uuid"
         destino:
           type: "string"
-          minLength: 1
-          maxLength: 128
+          const: "TRANSFUNDIDA"
         informadoEn:
           type: "string"
           format: "date-time"
+          description: "Fecha UTC entre el despacho y la hora actual de SQL Server."
     Devolucion:
       type: "object"
       additionalProperties: false
@@ -695,8 +703,7 @@ components:
       properties:
         idOperacionOrigen:
           type: "string"
-          minLength: 1
-          maxLength: 128
+          format: "uuid"
         motivo:
           type: "string"
           minLength: 1
@@ -710,8 +717,7 @@ components:
       properties:
         idOperacionOrigen:
           type: "string"
-          minLength: 1
-          maxLength: 128
+          format: "uuid"
         folioEntrega:
           type: "string"
           minLength: 1

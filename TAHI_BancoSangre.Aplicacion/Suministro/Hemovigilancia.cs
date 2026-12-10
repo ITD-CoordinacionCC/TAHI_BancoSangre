@@ -1,4 +1,5 @@
 using MediatR;
+using System.Text.Json.Serialization;
 
 namespace TAHI_BancoSangre.Aplicacion.Suministro;
 
@@ -10,11 +11,13 @@ public interface IHemovigilancia
 }
 
 public sealed record ReporteAdverso(string Modulo, Guid OrigenUid, Guid? SolicitudUid, Guid? PacienteUid,
-    string Tipo, string Descripcion, Guid[] Unidades);
+    string Tipo, string Descripcion, Guid[] Unidades,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? EntregaUid = null);
 public sealed record SeguimientoAdverso(Guid ReporteUid, string Hallazgos, string Acciones, bool Pendiente, Guid[] Unidades);
 
 public sealed record ReportarEventoAdverso(string Modulo, Guid OrigenUid, Guid? SolicitudUid, Guid? PacienteUid,
-    string? Tipo, string? Descripcion, Guid[]? Unidades) : IRequest<Registro<Guid>>;
+    string? Tipo, string? Descripcion, Guid[]? Unidades, string? FolioEntrega = null, string? FolioSolicitud = null)
+    : IRequest<Registro<Guid>>;
 public sealed record RegistrarSeguimientoAdverso(Guid ReporteUid, string? Hallazgos, string? Acciones,
     bool Pendiente, Guid[]? Unidades) : IRequest<Guid>;
 public sealed record CerrarEventoAdverso(Guid ReporteUid, string? Resolucion) : IRequest;
@@ -24,6 +27,7 @@ public sealed class ReportarEventoAdversoHandler(IHemovigilancia reportes)
 {
     public Task<Registro<Guid>> Handle(ReportarEventoAdverso request, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var modulo = request.Modulo switch
         {
             "urgencias" => "URGENCIAS",
@@ -33,12 +37,22 @@ public sealed class ReportarEventoAdversoHandler(IHemovigilancia reportes)
         };
         var origen = Entrada.Uid(request.OrigenUid, "origenUid");
         var solicitud = request.SolicitudUid is { } s ? Entrada.Uid(s, "solicitudUid") : (Guid?)null;
+        if (request.FolioSolicitud is { } referencia)
+        {
+            var folio = Entrada.Texto(referencia, "folioSolicitud");
+            if (!folio.StartsWith("SOL-", StringComparison.OrdinalIgnoreCase)
+                || !Guid.TryParseExact(folio[4..], "N", out var uid) || uid == Guid.Empty
+                || (solicitud is { } previa && previa != uid))
+                throw new EntradaInvalida("folioSolicitud", "Indica un folio de solicitud válido y consistente.");
+            solicitud = uid;
+        }
+        var entrega = request.FolioEntrega is { } folioEntrega ? FolioEntrega.Leer(folioEntrega) : (Guid?)null;
         var paciente = request.PacienteUid is { } p ? Entrada.Uid(p, "pacienteUid") : (Guid?)null;
         var unidades = ValidarUnidades(request.Unidades);
         var tipo = Entrada.Codigo(request.Tipo, "tipo", 40);
         var descripcion = Entrada.Texto(request.Descripcion, "descripcion", 2000);
         return reportes.ReportarAsync(new ReporteAdverso(modulo, origen, solicitud, paciente,
-            tipo, descripcion, unidades), cancellationToken);
+            tipo, descripcion, unidades, entrega), cancellationToken);
     }
 
     internal static Guid[] ValidarUnidades(Guid[]? unidades)

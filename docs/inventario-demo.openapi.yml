@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: Recorridos de demostración de Banco de Sangre
-  version: 0.3.0
+  version: 0.4.0
   description: >-
     Uso local exclusivo de Development con datos ficticios. Con SQL Server configurado,
     donadores, inventario, solicitudes y suministro comparten la base primaria.
@@ -88,6 +88,36 @@ paths:
         '400': {description: Periodo inválido.}
         '401': {description: Falta el operador simulado.}
         '503': {description: Base de datos no disponible.}
+  /api/demo/entregas/{folioEntrega}/unidades/{unidadUid}/recepcion:
+    post:
+      summary: Confirmar la recepción de una unidad (CU-28)
+      description: >-
+        Disponible con SQL Server. El módulo simulado debe ser propietario de la entrega.
+        Un reintento idéntico conserva el UID del acuse. Una discrepancia requiere notas y deja la entrega con recepción parcial.
+      parameters:
+        - {name: folioEntrega, in: path, required: true, schema: {type: string}}
+        - {name: unidadUid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, enum: [urgencias, quirofano, piso-hospitalario]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idOperacionOrigen, resultado]
+              properties:
+                idOperacionOrigen: {type: string, format: uuid}
+                resultado: {type: string, enum: [RECEIVED, DAMAGED, MISSING, OTHER]}
+                notas: {type: [string, 'null'], maxLength: 500}
+      responses:
+        '201': {description: 'Recepción registrada. Devuelve {recepcionUid}.'}
+        '200': {description: 'Reintento idéntico. Devuelve el {recepcionUid} original.'}
+        '400': {description: Datos inválidos o falta el detalle de una discrepancia.}
+        '401': {description: Módulo simulado ausente o inválido.}
+        '404': {description: Entrega ajena o unidad inexistente en la entrega.}
+        '409': {description: Recepción previa incompatible o entrega cerrada.}
+        '429': {description: Límite de solicitudes excedido.}
+        '503': {description: Error de persistencia.}
   /api/demo/entregas/{folioEntrega}/unidades/{unidadUid}/destinos:
     post:
       summary: Reportar una unidad transfundida (CU-29)
@@ -106,11 +136,11 @@ paths:
               properties:
                 idOperacionOrigen: {type: string, format: uuid}
                 destino: {type: string, const: TRANSFUNDIDA}
-                informadoEn: {type: string, format: date-time, description: Fecha y hora UTC.}
+                informadoEn: {type: string, format: date-time, description: Fecha UTC entre el despacho y la hora actual de SQL Server.}
       responses:
         '201': {description: Uso registrado; devuelve idRegistro.}
         '200': {description: Reintento idéntico; devuelve el mismo idRegistro.}
-        '400': {description: Datos inválidos.}
+        '400': {description: Datos inválidos o fecha de destino fuera del intervalo permitido.}
         '401': {description: Falta el módulo simulado.}
         '404': {description: Entrega o unidad no encontrada para el módulo.}
         '409': {description: Conflicto con datos previos o devolución.}

@@ -119,6 +119,112 @@ END CATCH;
 UPDATE inv.BloodUnit SET Status = 'DISCARDED' WHERE UnitUid = @unidadCancelacion;
 DECLARE @entrega uniqueidentifier = (SELECT DeliveryUid FROM req.Delivery WHERE SourceDeliveryUid = @comando),
     @origenDevolucion uniqueidentifier = NEWID(), @uidDevolucion uniqueidentifier, @recepcion uniqueidentifier = NEWID();
+DECLARE @acuseOperacion uniqueidentifier = NEWID();
+BEGIN TRY
+    EXEC req.RecordDeliveryReceipt 'QUIROFANO', @entrega, @unidad, @acuseOperacion, 'RECEIVED', NULL, @actor;
+    THROW 51951, 'Un módulo ajeno no debe confirmar la recepción.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 51251 THROW;
+END CATCH;
+DECLARE @acuses table (Uid uniqueidentifier, Creada bit);
+INSERT @acuses EXEC req.RecordDeliveryReceipt 'URGENCIAS', @entrega, @unidad, @acuseOperacion, 'RECEIVED', NULL, @actor;
+INSERT @acuses EXEC req.RecordDeliveryReceipt 'URGENCIAS', @entrega, @unidad, @acuseOperacion, 'RECEIVED', NULL, @actor;
+IF (SELECT COUNT(*) FROM @acuses WHERE Creada=1) <> 1 OR (SELECT COUNT(DISTINCT Uid) FROM @acuses) <> 1
+    OR (SELECT COUNT(*) FROM req.Receipt WHERE SourceReceiptUid=@acuseOperacion) <> 1
+    OR NOT EXISTS (SELECT 1 FROM req.Delivery WHERE DeliveryUid=@entrega AND Status='RECEIVED')
+    THROW 51952, 'El acuse debe ser idempotente y confirmar la entrega completa.', 1;
+BEGIN TRY
+    EXEC req.RecordDeliveryReceipt 'URGENCIAS', @entrega, @unidad, @acuseOperacion, 'DAMAGED', N'Prueba', @actor;
+    THROW 51953, 'El reintento con datos distintos debe rechazarse.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 51252 THROW;
+END CATCH;
+DECLARE @operacionNueva uniqueidentifier=NEWID();
+BEGIN TRY
+    EXEC req.RecordDeliveryReceipt 'URGENCIAS', @entrega, @unidad, @operacionNueva, 'RECEIVED', NULL, @actor;
+    THROW 51954, 'Otro UID no debe sobrescribir la recepción de una unidad.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 51252 THROW;
+END CATCH;
+PRINT 'Verificado: recepción del módulo dueño, acuse único y rechazo de datos distintos.';
+DECLARE @origenDestinoInvalido uniqueidentifier = NEWID(), @hashDestino binary(32) = 0x01;
+DECLARE @fechaDestinoInvalida datetime2(3) = DATEADD(day,-1,SYSUTCDATETIME());
+BEGIN TRY
+    EXEC req.ReportUnitTransfusion 'URGENCIAS', @entrega, @unidad, @origenDestinoInvalido,
+        @fechaDestinoInvalida, @actor, @hashDestino;
+    THROW 51957, 'No se debe admitir un destino anterior a la entrega.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 51243 THROW;
+END CATCH;
+SET @fechaDestinoInvalida = DATEADD(day,1,SYSUTCDATETIME());
+BEGIN TRY
+    EXEC req.ReportUnitTransfusion 'URGENCIAS', @entrega, @unidad, @origenDestinoInvalido,
+        @fechaDestinoInvalida, @actor, @hashDestino;
+    THROW 51958, 'No se debe admitir un destino futuro.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 51243 THROW;
+END CATCH;
+IF EXISTS (SELECT 1 FROM req.UnitOutcome WHERE SourceOutcomeUid=@origenDestinoInvalido)
+    THROW 51959, 'La validación de fecha dejó un destino persistido.', 1;
+PRINT 'Verificado: fechas de destino anteriores y futuras rechazadas sin guardar datos.';
+DECLARE @nuevaEntrega uniqueidentifier=NEWID(), @lote uniqueidentifier=NEWID(), @presente uniqueidentifier=NEWID(),
+    @ausente uniqueidentifier=NEWID(), @externa uniqueidentifier=NEWID(), @loteId bigint, @lineaRecepcion bigint;
+SELECT @lineaRecepcion=du.HospitalRequestLineId FROM req.DeliveryUnit du
+JOIN inv.BloodUnit u ON u.BloodUnitId=du.BloodUnitId WHERE u.UnitUid=@unidad;
+INSERT inv.BloodUnit(UnitUid,UnitNumber,ComponentCode,ProductVariantCode,PreservationPolicyId,
+    CollectedAtUtc,ExpiresAtUtc,Status,CurrentLocationId,CreatedByUid)
+VALUES (@presente,'CHECK-RECEIPT-1','ERITROCITOS','CHECK-SUM',@politica,DATEADD(day,-1,SYSUTCDATETIME()),
+    DATEADD(day,1,SYSUTCDATETIME()),'DELIVERED',@ubicacion,@actor),
+       (@ausente,'CHECK-RECEIPT-2','ERITROCITOS','CHECK-SUM',@politica,DATEADD(day,-1,SYSUTCDATETIME()),
+    DATEADD(day,1,SYSUTCDATETIME()),'DELIVERED',@ubicacion,@actor);
+INSERT req.Delivery(DeliveryUid,SourceDeliveryUid,HospitalRequestId,DeliveredAtUtc,DeliveredByUid,Status)
+SELECT @nuevaEntrega,NEWID(),HospitalRequestId,SYSUTCDATETIME(),@actor,'ISSUED'
+FROM req.HospitalRequestLine WHERE HospitalRequestLineId=@lineaRecepcion;
+SET @loteId=SCOPE_IDENTITY();
+INSERT req.UnitReservation(HospitalRequestLineId,BloodUnitId,Status,ReservedAtUtc,ReleasedAtUtc,ReservedByUid,ReleasedByUid)
+SELECT @lineaRecepcion,BloodUnitId,'CONSUMED',SYSUTCDATETIME(),SYSUTCDATETIME(),@actor,@actor
+FROM inv.BloodUnit WHERE UnitUid IN (@presente,@ausente);
+INSERT req.DeliveryUnit(DeliveryId,HospitalRequestLineId,BloodUnitId,UnitReservationId)
+SELECT @loteId,@lineaRecepcion,u.BloodUnitId,r.UnitReservationId FROM inv.BloodUnit u
+JOIN req.UnitReservation r ON r.BloodUnitId=u.BloodUnitId WHERE u.UnitUid IN (@presente,@ausente);
+DECLARE @recibidas nvarchar(max)=CONCAT(N'["',@presente,N'"]'), @ajenas nvarchar(max)=CONCAT(N'["',@externa,N'"]');
+BEGIN TRY
+    EXEC req.RecordDeliveryReceiptBatch 'URGENCIAS', @nuevaEntrega, @lote, @ajenas, N'Prueba', @actor, 0x01;
+    THROW 51960, 'Se admitió una unidad ajena al lote.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 51251 THROW;
+END CATCH;
+BEGIN TRY
+    EXEC req.RecordDeliveryReceiptBatch 'URGENCIAS', @nuevaEntrega, @lote, @recibidas, NULL, @actor, 0x01;
+    THROW 51961, 'Se admitió una discrepancia sin observación.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 51250 THROW;
+END CATCH;
+IF EXISTS (SELECT 1 FROM req.DeliveryReceipt WHERE DeliveryId=@loteId)
+    THROW 51962, 'El rechazo dejó un acuse parcial.', 1;
+DECLARE @acuseLote table (Uid uniqueidentifier, Creada bit);
+CREATE USER ReceptorPrueba WITHOUT LOGIN;
+ALTER ROLE BancoSangreApplicationRole ADD MEMBER ReceptorPrueba;
+EXECUTE AS USER='ReceptorPrueba';
+INSERT @acuseLote EXEC req.RecordDeliveryReceiptBatch 'URGENCIAS', @nuevaEntrega, @lote, @recibidas, N'Falta una unidad', @actor, 0x01;
+INSERT @acuseLote EXEC req.RecordDeliveryReceiptBatch 'URGENCIAS', @nuevaEntrega, @lote, @recibidas, N'Falta una unidad', @actor, 0x01;
+REVERT;
+IF (SELECT COUNT(*) FROM @acuseLote WHERE Creada=1)<>1 OR (SELECT COUNT(DISTINCT Uid) FROM @acuseLote)<>1
+   OR (SELECT COUNT(*) FROM req.Receipt r JOIN req.DeliveryUnit du ON du.DeliveryUnitId=r.DeliveryUnitId
+       JOIN inv.BloodUnit u ON u.BloodUnitId=du.BloodUnitId
+       WHERE du.DeliveryId=@loteId AND ((u.UnitUid=@presente AND ResultCode='RECEIVED')
+           OR (u.UnitUid=@ausente AND ResultCode='MISSING')))<>2
+   OR NOT EXISTS (SELECT 1 FROM req.Delivery WHERE DeliveryId=@loteId AND Status='PARTIAL_RECEIPT')
+   OR NOT EXISTS (SELECT 1 FROM req.DeliveryReceipt WHERE DeliveryId=@loteId AND RecordedByUid=@actor)
+    THROW 51963, 'La recepción por entrega no conservó el lote y su discrepancia.', 1;
+PRINT 'Verificado: acuse único por entrega, recepción parcial, identidad del servicio y escritura mediante el procedimiento.';
 EXEC req.RequestUnitReturn 'URGENCIAS', @entrega, @unidad, @origenDevolucion, N'Prueba de devolución';
 SELECT @uidDevolucion = ReturnRequestUid FROM req.ReturnRequest WHERE SourceReturnUid = @origenDevolucion;
 EXEC req.RequestUnitReturn 'URGENCIAS', @entrega, @unidad, @origenDevolucion, N'Prueba de devolución';

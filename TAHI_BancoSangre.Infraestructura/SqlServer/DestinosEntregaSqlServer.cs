@@ -33,12 +33,13 @@ public sealed class DestinosEntregaSqlServer(string primaria, Guid operador) : I
             await lector.ReadAsync(token);
             return new Registro<Guid>((EstadoRegistro)lector.GetInt32(1), lector.GetGuid(0));
         }
-        catch (SqlException error) when (error.Number is 51240 or 51241 or 51242)
+        catch (SqlException error) when (error.Number is 51240 or 51241 or 51242 or 51243)
         {
             throw error.Number switch
             {
                 51240 => new EntradaInvalida("destino", "Datos de destino incompletos."),
                 51241 => new RecursoNoEncontrado("Entrega o unidad inexistente."),
+                51243 => new EntradaInvalida("informadoEn", "Indica una fecha entre el despacho de la unidad y la hora actual."),
                 _ => new ConflictoSuministro("La unidad ya tiene un destino incompatible.")
             };
         }

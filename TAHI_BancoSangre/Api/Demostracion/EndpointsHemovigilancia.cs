@@ -14,7 +14,8 @@ internal static partial class EndpointsDemostracion
             if (ObtenerModulo(contexto) is not { } modulo)
                 return ModuloRequerido();
             var resultado = await sender.Send(new ReportarEventoAdverso(modulo, entrada.OrigenUid,
-                entrada.SolicitudUid, entrada.PacienteUid, entrada.Tipo, entrada.Descripcion, entrada.Unidades), token);
+                entrada.SolicitudUid, entrada.PacienteUid, entrada.Tipo, entrada.Descripcion, entrada.Unidades,
+                entrada.FolioEntrega, entrada.FolioSolicitud), token);
             var cuerpo = new { Uid = resultado.Dato };
             return resultado.Estado switch
             {
@@ -46,7 +47,7 @@ internal static partial class EndpointsDemostracion
         contexto.Request.Headers["X-Servicio-Simulado"].ToString() == "banco-sangre";
 
     private sealed record ReporteEntrada(Guid OrigenUid, Guid? SolicitudUid, Guid? PacienteUid,
-        string? Tipo, string? Descripcion, Guid[]? Unidades);
+        string? Tipo, string? Descripcion, Guid[]? Unidades, string? FolioEntrega, string? FolioSolicitud);
     private sealed record SeguimientoEntrada(string? Hallazgos, string? Acciones, bool Pendiente, Guid[]? Unidades);
     private sealed record CierreEntrada(string? Resolucion);
 }
