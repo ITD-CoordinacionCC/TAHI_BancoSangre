@@ -11,14 +11,14 @@ public sealed record EntregaSuministro(string FolioEntrega, string FolioSolicitu
 
 public interface ISuministro
 {
-    Disponibilidad ConsultarDisponibilidad(string componente, string? grupo, string? rh);
-    LiberacionUnidad Liberar(Guid unidadUid, string responsable);
-    BloqueoUnidad Bloquear(Guid unidadUid, string motivo);
-    ResultadoCruce RegistrarCruce(string folio, Guid unidadUid, ResultadoCruce resultado);
-    EstadoSolicitud Reservar(string folio, Guid unidadUid);
-    EstadoSolicitud CerrarReserva(string folio, Guid unidadUid);
-    Registro<EntregaSuministro> Entregar(string folio, Guid uidOperacion, IReadOnlyList<Guid> unidades);
-    EntregaSuministro? ConsultarEntrega(string modulo, string folioEntrega);
+    Task<Disponibilidad> ConsultarDisponibilidadAsync(string componente, string? grupo, string? rh, CancellationToken token);
+    Task<LiberacionUnidad> LiberarAsync(Guid unidadUid, string responsable, CancellationToken token);
+    Task<BloqueoUnidad> BloquearAsync(Guid unidadUid, string motivo, CancellationToken token);
+    Task<ResultadoCruce> RegistrarCruceAsync(string folio, Guid unidadUid, ResultadoCruce resultado, CancellationToken token);
+    Task<EstadoSolicitud> ReservarAsync(string folio, Guid unidadUid, CancellationToken token);
+    Task<EstadoSolicitud> CerrarReservaAsync(string folio, Guid unidadUid, CancellationToken token);
+    Task<Registro<EntregaSuministro>> EntregarAsync(string folio, Guid uidOperacion, IReadOnlyList<Guid> unidades, CancellationToken token);
+    Task<EntregaSuministro?> ConsultarEntregaAsync(string modulo, string folioEntrega, CancellationToken token);
 }
 
 public sealed record ConsultarDisponibilidad(string? Componente, string? Grupo, string? Rh) : IRequest<Disponibilidad>;
@@ -45,23 +45,23 @@ public sealed class SuministroHandler(ISuministro suministro) :
     public Task<Disponibilidad> Handle(ConsultarDisponibilidad request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return Task.FromResult(suministro.ConsultarDisponibilidad(
+        return suministro.ConsultarDisponibilidadAsync(
             Entrada.Texto(request.Componente, "componente").ToUpperInvariant(),
-            Entrada.Grupo(request.Grupo), Entrada.Rh(request.Rh)));
+            Entrada.Grupo(request.Grupo), Entrada.Rh(request.Rh), token);
     }
 
     public Task<LiberacionUnidad> Handle(LiberarUnidad request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return Task.FromResult(suministro.Liberar(Entrada.Uid(request.UnidadUid, "unidadUid"),
-            Entrada.Texto(request.Responsable, "responsable")));
+        return suministro.LiberarAsync(Entrada.Uid(request.UnidadUid, "unidadUid"),
+            Entrada.Texto(request.Responsable, "responsable"), token);
     }
 
     public Task<BloqueoUnidad> Handle(BloquearUnidad request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return Task.FromResult(suministro.Bloquear(Entrada.Uid(request.UnidadUid, "unidadUid"),
-            Entrada.Texto(request.Motivo, "motivo")));
+        return suministro.BloquearAsync(Entrada.Uid(request.UnidadUid, "unidadUid"),
+            Entrada.Texto(request.Motivo, "motivo"), token);
     }
 
     public Task<ResultadoCruce> Handle(RegistrarCruce request, CancellationToken token)
@@ -70,41 +70,41 @@ public sealed class SuministroHandler(ISuministro suministro) :
         var resultado = new ResultadoCruce(Entrada.Uid(request.UidMuestra, "uidMuestra"),
             request.Compatible ?? throw new EntradaInvalida("compatible", "Indica el resultado del cruce simulado."),
             Entrada.Texto(request.Responsable, "responsable"));
-        return Task.FromResult(suministro.RegistrarCruce(Entrada.Texto(request.Folio, "folio"),
-            Entrada.Uid(request.UnidadUid, "unidadUid"), resultado));
+        return suministro.RegistrarCruceAsync(Entrada.Texto(request.Folio, "folio"),
+            Entrada.Uid(request.UnidadUid, "unidadUid"), resultado, token);
     }
 
     public Task<EstadoSolicitud> Handle(ReservarUnidad request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return Task.FromResult(suministro.Reservar(Entrada.Texto(request.Folio, "folio"),
-            Entrada.Uid(request.UnidadUid, "unidadUid")));
+        return suministro.ReservarAsync(Entrada.Texto(request.Folio, "folio"),
+            Entrada.Uid(request.UnidadUid, "unidadUid"), token);
     }
 
     public Task<EstadoSolicitud> Handle(CerrarReservaUnidad request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return Task.FromResult(suministro.CerrarReserva(Entrada.Texto(request.Folio, "folio"),
-            Entrada.Uid(request.UnidadUid, "unidadUid")));
+        return suministro.CerrarReservaAsync(Entrada.Texto(request.Folio, "folio"),
+            Entrada.Uid(request.UnidadUid, "unidadUid"), token);
     }
 
     public Task<Registro<EntregaSuministro>> Handle(RegistrarEntrega request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (request.Unidades is not { Length: > 0 } unidades
+        if (request.Unidades is not { Length: > 0 and <= 50 } unidades
             || unidades.Contains(Guid.Empty) || unidades.Distinct().Count() != unidades.Length)
         {
-            throw new EntradaInvalida("unidades", "Indica al menos un UID de unidad válido sin duplicados.");
+            throw new EntradaInvalida("unidades", "Indica entre 1 y 50 UIDs de unidad válidos y distintos.");
         }
 
-        return Task.FromResult(suministro.Entregar(Entrada.Texto(request.Folio, "folio"),
-            Entrada.Uid(request.UidOperacionOrigen, "uidOperacionOrigen"), unidades.Order().ToArray()));
+        return suministro.EntregarAsync(Entrada.Texto(request.Folio, "folio"),
+            Entrada.Uid(request.UidOperacionOrigen, "uidOperacionOrigen"), unidades.Order().ToArray(), token);
     }
 
     public Task<EntregaSuministro?> Handle(ConsultarEntrega request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return Task.FromResult(suministro.ConsultarEntrega(request.Modulo,
-            Entrada.Texto(request.FolioEntrega, "folioEntrega")));
+        return suministro.ConsultarEntregaAsync(request.Modulo,
+            Entrada.Texto(request.FolioEntrega, "folioEntrega"), token);
     }
 }

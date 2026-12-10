@@ -34,9 +34,9 @@ public sealed record EstadoSolicitud(
 
 public interface ISolicitudes
 {
-    Registro<EstadoSolicitud> Registrar(string modulo, DatosSolicitud datos);
-    Registro<EstadoSolicitud> RegistrarAdicional(string modulo, string folioOriginal, DatosAdicional datos);
-    EstadoSolicitud? Consultar(string modulo, string folio);
+    Task<Registro<EstadoSolicitud>> RegistrarAsync(string modulo, DatosSolicitud datos, CancellationToken token);
+    Task<Registro<EstadoSolicitud>> RegistrarAdicionalAsync(string modulo, string folioOriginal, DatosAdicional datos, CancellationToken token);
+    Task<EstadoSolicitud?> ConsultarAsync(string modulo, string folio, CancellationToken token);
 }
 
 public sealed record RecibirSolicitud(string Modulo, NuevaSolicitud Datos) : IRequest<Registro<EstadoSolicitud>>;
@@ -60,7 +60,7 @@ public sealed class RecibirSolicitudHandler(ISolicitudes solicitudes)
             cantidad,
             Entrada.Texto(datos.Prioridad, "prioridad").ToUpperInvariant(),
             datos.UidTriage is null ? null : Entrada.Uid(datos.UidTriage.Value, "uidTriage"));
-        return Task.FromResult(solicitudes.Registrar(request.Modulo, solicitud));
+        return solicitudes.RegistrarAsync(request.Modulo, solicitud, cancellationToken);
     }
 }
 
@@ -76,8 +76,8 @@ public sealed class RecibirAdicionalHandler(ISolicitudes solicitudes)
             Entrada.Texto(datos.Componente, "componente").ToUpperInvariant(),
             Entrada.CantidadPositiva(datos.Cantidad),
             Entrada.Texto(datos.Prioridad, "prioridad").ToUpperInvariant());
-        return Task.FromResult(solicitudes.RegistrarAdicional(request.Modulo,
-            Entrada.Texto(request.FolioOriginal, "folio"), solicitud));
+        return solicitudes.RegistrarAdicionalAsync(request.Modulo,
+            Entrada.Texto(request.FolioOriginal, "folio"), solicitud, cancellationToken);
     }
 }
 
@@ -88,6 +88,6 @@ public sealed class ConsultarSolicitudHandler(ISolicitudes solicitudes)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var folio = Entrada.Texto(request.Folio, "folio");
-        return Task.FromResult(solicitudes.Consultar(request.Modulo, folio));
+        return solicitudes.ConsultarAsync(request.Modulo, folio, cancellationToken);
     }
 }

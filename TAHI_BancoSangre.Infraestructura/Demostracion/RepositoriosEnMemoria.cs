@@ -45,6 +45,18 @@ public sealed class DonadoresEnMemoria : IDonadores
         }
     }
 
+    Task<Registro<Donador>> IDonadores.RegistrarOLocalizarAsync(string referencia, string nombre, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return Task.FromResult(RegistrarOLocalizar(referencia, nombre));
+    }
+
+    Task<HistorialDonador?> IDonadores.ConsultarHistorialAsync(Guid uid, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return Task.FromResult(ConsultarHistorial(uid));
+    }
+
     private void Agregar(HistorialDonador historial)
     {
         porReferencia.Add(historial.Donador.Referencia, historial);

@@ -21,3 +21,26 @@ jobs:
 
       - name: Ejecutar pruebas con cobertura de codigo
         run: dotnet test ./TAHI_BancoSangre.sln --configuration Release --collect:"XPlat Code Coverage"
+
+  integracion-sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compilar API
+        run: dotnet build TAHI_BancoSangre.sln --configuration Release
+      - name: Probar API con SQL Server temporal
+        shell: pwsh
+        run: |
+          $env:MSSQL_SA_PASSWORD = 'Aa1!' + [Guid]::NewGuid().ToString('N')
+          Write-Output "::add-mask::$env:MSSQL_SA_PASSWORD"
+          try {
+              docker compose -f database/docker-compose.yml up -d --wait --wait-timeout 180 sqlserver
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              ./database/checks/Verify-Fase4.ps1 -Docker
+          } finally {
+              docker compose -f database/docker-compose.yml down --volumes
+          }

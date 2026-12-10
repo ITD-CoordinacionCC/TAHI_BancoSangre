@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
     <ProjectReference Include="..\TAHI_BancoSangre.Aplicacion\TAHI_BancoSangre.Aplicacion.csproj" />
     <ProjectReference Include="..\TAHI_BancoSangre.Dominio\TAHI_BancoSangre.Dominio.csproj" />
   </ItemGroup>

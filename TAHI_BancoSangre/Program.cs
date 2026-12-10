@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text;
+using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using MediatR;
@@ -12,34 +14,73 @@ using TAHI_BancoSangre.Dominio.Inventario;
 using TAHI_BancoSangre.Aplicacion.Solicitudes;
 using TAHI_BancoSangre.Aplicacion.Suministro;
 using TAHI_BancoSangre.Infraestructura.Demostracion;
+using TAHI_BancoSangre.Infraestructura.SqlServer;
 
 AplicacionWeb.Crear(new WebApplicationOptions { Args = args }).Run();
 
 public static class AplicacionWeb
 {
+    private static readonly HashSet<Type> CasosConSql =
+    [
+        typeof(EvaluarDonadorHandler), typeof(RegistrarExtraccionHandler), typeof(ConsultarEstadisticasDonadoresHandler),
+        typeof(RegistrarMuestraHandler), typeof(GuardarResultadoHandler), typeof(ProcesarComponenteHandler),
+        typeof(BloquearComponenteHandler), typeof(LiberarComponenteHandler), typeof(ReportarEventoAdversoHandler),
+        typeof(RegistrarSeguimientoAdversoHandler), typeof(CerrarEventoAdversoHandler),
+        typeof(ConsultarRevisionInventarioHandler), typeof(IngresarUnidadSqlHandler)
+    ];
+
     public static WebApplication Crear(WebApplicationOptions opciones)
     {
         var builder = WebApplication.CreateBuilder(opciones);
         var desarrollo = builder.Environment.IsDevelopment();
+        var primaria = builder.Configuration.GetConnectionString("BancoSangre");
+        var sqlHabilitado = desarrollo && !string.IsNullOrWhiteSpace(primaria);
 
         builder.Services.AddMediatR(options =>
         {
             options.RegisterServicesFromAssemblyContaining<ConsultarEstadoHandler>();
-            if (!desarrollo)
-            {
-                options.TypeEvaluator = tipo => tipo == typeof(ConsultarEstadoHandler);
-            }
+            options.TypeEvaluator = tipo => desarrollo
+                ? sqlHabilitado || !CasosConSql.Contains(tipo)
+                : tipo == typeof(ConsultarEstadoHandler);
         });
 
         if (desarrollo)
         {
-            builder.Services.AddSingleton<IDonadores, DonadoresEnMemoria>();
+            if (sqlHabilitado)
+            {
+                if (!Guid.TryParse(builder.Configuration["Persistencia:OperadorDemoUid"], out var operador)
+                    || operador == Guid.Empty)
+                {
+                    throw new InvalidOperationException("Configura Persistencia:OperadorDemoUid para el entorno de desarrollo.");
+                }
+
+                var replica = builder.Configuration.GetConnectionString("BancoSangreLectura");
+                builder.Services.AddScoped<IDonadores>(_ => new DonadoresSqlServer(primaria!, operador));
+                builder.Services.AddScoped<IProcesoDonador>(_ => new ProcesoDonadorSqlServer(primaria!, operador));
+                builder.Services.AddScoped<ILaboratorio>(_ => new LaboratorioSqlServer(primaria!, operador));
+                builder.Services.AddScoped<IHemovigilancia>(_ => new HemovigilanciaSqlServer(primaria!, operador));
+                builder.Services.AddScoped<IProcesamiento>(_ => new ProcesamientoSqlServer(primaria!, operador));
+                builder.Services.AddScoped<IRevisionInventario>(_ => new RevisionInventarioSqlServer(primaria!));
+                builder.Services.AddScoped(_ => new InventarioSqlServer(primaria!, operador));
+                builder.Services.AddScoped<IInventarioLectura>(sp => sp.GetRequiredService<InventarioSqlServer>());
+                builder.Services.AddScoped<IIngresoUnidadPersistente>(sp => sp.GetRequiredService<InventarioSqlServer>());
+                builder.Services.AddScoped(sp => new SuministroSqlServer(primaria!, operador,
+                    sp.GetRequiredService<TimeProvider>()));
+                builder.Services.AddScoped<ISolicitudes>(sp => sp.GetRequiredService<SuministroSqlServer>());
+                builder.Services.AddScoped<ISuministro>(sp => sp.GetRequiredService<SuministroSqlServer>());
+                builder.Services.AddScoped<IEstadisticasDonadores>(
+                    _ => new EstadisticasDonadoresSqlServer(string.IsNullOrWhiteSpace(replica) ? primaria! : replica));
+            }
+            else
+            {
+                builder.Services.AddSingleton<IDonadores, DonadoresEnMemoria>();
+                builder.Services.AddSingleton<IInventarioLectura>(sp => sp.GetRequiredService<BancoSangreEnMemoria>());
+                builder.Services.AddSingleton<ISolicitudes>(sp => sp.GetRequiredService<BancoSangreEnMemoria>());
+                builder.Services.AddSingleton<ISuministro>(sp => sp.GetRequiredService<BancoSangreEnMemoria>());
+            }
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<BancoSangreEnMemoria>();
-            builder.Services.AddSingleton<IInventarioLectura>(sp => sp.GetRequiredService<BancoSangreEnMemoria>());
             builder.Services.AddSingleton<IInventarioEscritura>(sp => sp.GetRequiredService<BancoSangreEnMemoria>());
-            builder.Services.AddSingleton<ISolicitudes>(sp => sp.GetRequiredService<BancoSangreEnMemoria>());
-            builder.Services.AddSingleton<ISuministro>(sp => sp.GetRequiredService<BancoSangreEnMemoria>());
             builder.Services.ConfigureHttpJsonOptions(options =>
                 options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<EstadoUnidad>(JsonNamingPolicy.CamelCase)));
             builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
@@ -65,10 +106,35 @@ public static class AplicacionWeb
 
         if (desarrollo)
         {
-            app.MapearCasosDemostracion();
+            app.MapearCasosDemostracion(sqlHabilitado);
         }
 
         app.UseRateLimiter();
+
+        var claveAvisos = builder.Configuration["Avisos:Clave"];
+        if (sqlHabilitado && claveAvisos is { Length: >= 32 })
+        {
+            var esperada = SHA256.HashData(Encoding.UTF8.GetBytes("Bearer " + claveAvisos));
+            app.MapGet("/api/interno/inventario/revision", async (
+                HttpContext contexto, ISender sender, CancellationToken token) =>
+            {
+                var ip = contexto.Connection.RemoteIpAddress;
+                if (ip is null || !System.Net.IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip))
+                    return Results.NotFound();
+                var recibida = SHA256.HashData(Encoding.UTF8.GetBytes(contexto.Request.Headers.Authorization.ToString()));
+                if (!CryptographicOperations.FixedTimeEquals(esperada, recibida))
+                    return Results.Unauthorized();
+                contexto.Response.Headers.CacheControl = "no-store";
+                try
+                {
+                    return Results.Ok(await sender.Send(new ConsultarRevisionInventario(), token));
+                }
+                catch (System.Data.Common.DbException)
+                {
+                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                }
+            }).RequireRateLimiting("estado");
+        }
 
         app.MapGet("/api/estado", async (ISender sender, CancellationToken cancellationToken) =>
             Results.Ok(await sender.Send(new ConsultarEstado(), cancellationToken)))

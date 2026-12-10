@@ -1,4 +1,5 @@
 using System.Net;
+using System.Data.Common;
 using MediatR;
 using TAHI_BancoSangre.Aplicacion;
 using TAHI_BancoSangre.Aplicacion.Donadores;
@@ -12,7 +13,7 @@ internal static partial class EndpointsDemostracion
     private const string RutaBase = "/api/demo";
     internal const string PoliticaLimite = "demostracion";
 
-    public static void MapearCasosDemostracion(this WebApplication app)
+    public static void MapearCasosDemostracion(this WebApplication app, bool sqlHabilitado)
     {
         app.UseWhen(context => context.Request.Path.StartsWithSegments(RutaBase), branch =>
             branch.Use(next => context =>
@@ -46,6 +47,12 @@ internal static partial class EndpointsDemostracion
             {
                 return Results.Problem(statusCode: 409, title: error.Message);
             }
+            catch (DbException error)
+            {
+                app.Logger.LogError("Error SQL {Codigo} en {Operacion}.", error.ErrorCode,
+                    context.HttpContext.GetEndpoint()?.DisplayName);
+                return Results.Problem(statusCode: 503, title: "No se pudo completar la operación en la base de datos.");
+            }
         });
 
         demo.MapPost("/donadores", async (RegistrarDonador entrada, ISender sender, CancellationToken token) =>
@@ -65,16 +72,77 @@ internal static partial class EndpointsDemostracion
             return historial is null ? Results.NotFound() : Results.Ok(historial);
         });
 
+        if (sqlHabilitado)
+        {
+            MapearHemovigilancia(demo);
+            MapearProcesamiento(demo);
+            demo.MapPost("/laboratorio/muestras", async (
+                MuestraEntrada entrada, HttpContext contexto, ISender sender, CancellationToken token) =>
+            {
+                if (!EsOperadorBanco(contexto))
+                    return ModuloRequerido();
+                if (!Enum.TryParse<OrigenMuestra>(entrada.Origen, true, out var origen)
+                    || !string.Equals(origen.ToString(), entrada.Origen, StringComparison.OrdinalIgnoreCase))
+                    throw new EntradaInvalida("origen", "Elige donacion, unidad o solicitud.");
+                var uid = await sender.Send(new RegistrarMuestra(entrada.Uid, origen, entrada.OrigenUid,
+                    entrada.Tipo, entrada.Fecha), token);
+                return Results.Json(new { Uid = uid }, statusCode: 201);
+            });
+
+            demo.MapPost("/laboratorio/muestras/{uid:guid}/resultados", async (
+                Guid uid, AnalisisEntrada entrada, HttpContext contexto, ISender sender, CancellationToken token) =>
+            {
+                if (!EsOperadorBanco(contexto))
+                    return ModuloRequerido();
+                var resultado = await sender.Send(new GuardarResultado(uid, entrada.Prueba, entrada.Resultado,
+                    entrada.Valor, entrada.Final, entrada.SustituyeUid, entrada.Motivo), token);
+                return Results.Json(resultado, statusCode: 201);
+            });
+
+            demo.MapPost("/donadores/{uid:guid}/evaluaciones", async (
+                Guid uid, DatosEvaluacion entrada, ISender sender, CancellationToken token) =>
+            {
+                var evaluacionUid = await sender.Send(new EvaluarDonador(uid, entrada.Decision, entrada.Motivo), token);
+                return Results.Created($"{RutaBase}/donadores/{uid}/historial", new { EvaluacionUid = evaluacionUid });
+            });
+
+            demo.MapPost("/donadores/{uid:guid}/extracciones", async (
+                Guid uid, DatosExtraccion entrada, ISender sender, CancellationToken token) =>
+            {
+                var extraccionUid = await sender.Send(new RegistrarExtraccion(uid, entrada.EvaluacionUid,
+                    entrada.Resultado, entrada.Inicio, entrada.Fin, entrada.Incidencia, entrada.Destino), token);
+                return Results.Created($"{RutaBase}/donadores/{uid}/historial", new { ExtraccionUid = extraccionUid });
+            });
+
+            demo.MapGet("/donadores/estadisticas", async (
+                DateTimeOffset desde, DateTimeOffset hasta, ISender sender, CancellationToken token) =>
+                Results.Ok(await sender.Send(new ConsultarEstadisticasDonadores(desde, hasta), token)));
+        }
+
         demo.MapGet("/inventario", async (string? componente, string? estado, ISender sender, CancellationToken token) =>
             Results.Ok(await sender.Send(new ConsultarInventario(componente, estado), token)));
 
-        demo.MapPost("/inventario/ingresos", async (RegistrarIngreso entrada, ISender sender, CancellationToken token) =>
+        if (sqlHabilitado)
         {
-            var unidad = await sender.Send(entrada, token);
-            return unidad is null
-                ? Results.Problem(statusCode: 409, title: "El UID de la unidad ya está registrado.")
-                : Results.Created($"{RutaBase}/inventario", unidad);
-        });
+            demo.MapPost("/inventario/ingresos", async (IngresarUnidadSql entrada, HttpContext contexto,
+                ISender sender, CancellationToken token) =>
+            {
+                if (!EsOperadorBanco(contexto))
+                    return ModuloRequerido();
+                var unidad = await sender.Send(entrada, token);
+                return Results.Created($"{RutaBase}/inventario", unidad);
+            });
+        }
+        else
+        {
+            demo.MapPost("/inventario/ingresos", async (RegistrarIngreso entrada, ISender sender, CancellationToken token) =>
+            {
+                var unidad = await sender.Send(entrada, token);
+                return unidad is null
+                    ? Results.Problem(statusCode: 409, title: "El UID de la unidad ya está registrado.")
+                    : Results.Created($"{RutaBase}/inventario", unidad);
+            });
+        }
 
         demo.MapPost("/solicitudes", async (NuevaSolicitud entrada, HttpContext context, ISender sender, CancellationToken token) =>
         {
@@ -100,6 +168,13 @@ internal static partial class EndpointsDemostracion
 
         MapearSuministro(demo);
     }
+
+    private sealed record DatosEvaluacion(string? Decision, string? Motivo);
+    private sealed record MuestraEntrada(Guid Uid, string? Origen, Guid OrigenUid, string? Tipo, DateTimeOffset Fecha);
+    private sealed record AnalisisEntrada(string? Prueba, string? Resultado, string? Valor, bool Final,
+        Guid? SustituyeUid, string? Motivo);
+    private sealed record DatosExtraccion(Guid EvaluacionUid, string? Resultado, DateTimeOffset Inicio,
+        DateTimeOffset Fin, string? Incidencia, string? Destino);
 
     private static IResult AcusarSolicitud(Registro<EstadoSolicitud> resultado)
     {

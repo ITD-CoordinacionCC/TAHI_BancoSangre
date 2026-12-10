@@ -1,11 +1,11 @@
 openapi: 3.1.1
 info:
-  title: Recorridos de fases 2 y 3 de demostración
-  version: 0.1.0
+  title: Recorridos de demostración de Banco de Sangre
+  version: 0.3.0
   description: >-
-    Uso local exclusivo de Development. Los datos son ficticios y se pierden
-    al detener la API. No representa el contrato de integración ni proporciona
-    autenticación, persistencia o autorización clínica.
+    Uso local exclusivo de Development con datos ficticios. Con SQL Server configurado,
+    donadores, inventario, solicitudes y suministro comparten la base primaria.
+    Los recorridos anteriores siguen disponibles en modo memoria sin conexión configurada.
 paths:
   /api/demo/donadores:
     post:
@@ -38,6 +38,76 @@ paths:
         '200': {description: 'Donador e historial, que puede estar vacío.'}
         '404': {description: Donador no encontrado.}
         '429': {description: Límite de solicitudes excedido.}
+  /api/demo/donadores/{uid}/evaluaciones:
+    post:
+      summary: Registrar evaluación de un donador (CU-04)
+      description: Disponible con SQL Server. Motivo obligatorio al diferir o rechazar.
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: {type: string, enum: [ELIGIBLE, DEFERRED, INELIGIBLE]}
+                motivo: {type: [string, 'null'], maxLength: 500}
+      responses:
+        '201': {description: Evaluación creada. Devuelve evaluacionUid.}
+        '400': {description: Entrada inválida.}
+        '404': {description: Donador activo no encontrado.}
+        '429': {description: Límite de solicitudes excedido.}
+        '503': {description: Error de persistencia.}
+  /api/demo/donadores/{uid}/extracciones:
+    post:
+      summary: Registrar extracción de un donador (CU-05)
+      description: Disponible con SQL Server. Una extracción incompleta o detenida requiere incidencia y destino.
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [evaluacionUid, resultado, inicio, fin]
+              properties:
+                evaluacionUid: {type: string, format: uuid}
+                resultado: {type: string, enum: [COMPLETED, INCOMPLETE, STOPPED]}
+                inicio: {type: string, format: date-time}
+                fin: {type: string, format: date-time}
+                incidencia: {type: [string, 'null'], maxLength: 500}
+                destino: {type: [string, 'null'], maxLength: 500}
+      responses:
+        '201': {description: Extracción registrada. Devuelve extraccionUid.}
+        '400': {description: Entrada inválida.}
+        '409': {description: Evaluación no elegible para esta extracción o extracción ya registrada.}
+        '429': {description: Límite de solicitudes excedido.}
+        '503': {description: Error de persistencia.}
+  /api/demo/donadores/estadisticas:
+    get:
+      summary: Consultar estadísticas de donadores (CU-37)
+      description: Disponible con SQL Server. El inicio del periodo se incluye y el fin se excluye.
+      parameters:
+        - {name: desde, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: hasta, in: query, required: true, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: Totales del periodo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [donadoresUnicos, evaluaciones, donaciones]
+                properties:
+                  donadoresUnicos: {type: integer, format: int64, minimum: 0}
+                  evaluaciones: {type: integer, format: int64, minimum: 0}
+                  donaciones: {type: integer, format: int64, minimum: 0}
+        '400': {description: Periodo inválido.}
+        '429': {description: Límite de solicitudes excedido.}
+        '503': {description: Error de persistencia.}
   /api/demo/inventario:
     get:
       summary: Consultar inventario ficticio (CU-15)
@@ -103,31 +173,18 @@ paths:
   /api/demo/inventario/ingresos:
     post:
       summary: Registrar ingreso pendiente de liberación (CU-11)
+      description: >-
+        Usa el esquema IngresoSql con conexión SQL Server y la cabecera de operador banco-sangre.
+        Usa IngresoEnMemoria en el recorrido anterior de demostración.
       operationId: registrarIngresoDemo
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [uid, componente, ubicacion, caducidad]
-              properties:
-                uid:
-                  type: string
-                  format: uuid
-                componente:
-                  type: string
-                  minLength: 1
-                  maxLength: 128
-                ubicacion:
-                  type: string
-                  minLength: 1
-                  maxLength: 128
-                caducidad:
-                  type: string
-                  format: date-time
-                grupo: {$ref: '#/components/schemas/Grupo'}
-                rh: {$ref: '#/components/schemas/Rh'}
+              anyOf:
+                - $ref: '#/components/schemas/IngresoSql'
+                - $ref: '#/components/schemas/IngresoEnMemoria'
       responses:
         '201':
           description: Unidad ingresada con estado pendienteLiberacion; Location apunta a la consulta de inventario.
@@ -146,8 +203,10 @@ paths:
                   rh: {$ref: '#/components/schemas/Rh'}
         '400':
           description: Entrada inválida o incompleta.
+        '401':
+          description: Operador simulado ausente o inválido en modo SQL.
         '409':
-          description: UID ya registrado; no se modifica la unidad existente.
+          description: UID o número repetido, o referencias incompatibles con el ingreso en SQL.
         '429':
           description: Límite de solicitudes excedido.
   /api/demo/disponibilidad:
@@ -387,6 +446,28 @@ components:
       required: true
       schema: {type: string, format: uuid}
   schemas:
+    IngresoSql:
+      type: object
+      required: [uid, donacionUid, numero, componente, variante, versionPolitica, ubicacionUid, caducidad]
+      properties:
+        uid: {type: string, format: uuid}
+        donacionUid: {type: string, format: uuid}
+        numero: {type: string, minLength: 1, maxLength: 60}
+        componente: {type: string, minLength: 1, maxLength: 40}
+        variante: {type: string, minLength: 1, maxLength: 60}
+        versionPolitica: {type: string, minLength: 1, maxLength: 30}
+        ubicacionUid: {type: string, format: uuid}
+        caducidad: {type: string, format: date-time}
+    IngresoEnMemoria:
+      type: object
+      required: [uid, componente, ubicacion, caducidad]
+      properties:
+        uid: {type: string, format: uuid}
+        componente: {type: string, minLength: 1, maxLength: 128}
+        ubicacion: {type: string, minLength: 1, maxLength: 128}
+        caducidad: {type: string, format: date-time}
+        grupo: {$ref: '#/components/schemas/Grupo'}
+        rh: {$ref: '#/components/schemas/Rh'}
     Grupo: {type: string, enum: [A, B, AB, O]}
     Rh: {type: string, enum: [POSITIVO, NEGATIVO]}
     Disponibilidad:

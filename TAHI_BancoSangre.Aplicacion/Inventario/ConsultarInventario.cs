@@ -8,7 +8,7 @@ public sealed record InventarioInterno(ResumenInventario Conteo, IReadOnlyList<U
 
 public interface IInventarioLectura
 {
-    IReadOnlyList<UnidadInventario> Consultar(string? componente, EstadoUnidad? estado);
+    Task<IReadOnlyList<UnidadInventario>> ConsultarAsync(string? componente, EstadoUnidad? estado, CancellationToken token);
 }
 
 public sealed record ConsultarInventario(string? Componente, string? Estado) : IRequest<InventarioInterno>;
@@ -16,7 +16,7 @@ public sealed record ConsultarInventario(string? Componente, string? Estado) : I
 public sealed class ConsultarInventarioHandler(IInventarioLectura inventario)
     : IRequestHandler<ConsultarInventario, InventarioInterno>
 {
-    public Task<InventarioInterno> Handle(ConsultarInventario request, CancellationToken cancellationToken)
+    public async Task<InventarioInterno> Handle(ConsultarInventario request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -32,11 +32,11 @@ public sealed class ConsultarInventarioHandler(IInventarioLectura inventario)
             _ => throw new EntradaInvalida("estado", "Usa disponible, reservada, bloqueada, pendienteLiberacion o entregada.")
         };
 
-        var unidades = inventario.Consultar(componente, estado);
+        var unidades = await inventario.ConsultarAsync(componente, estado, cancellationToken);
         var conteo = new ResumenInventario(
             unidades.Count(unidad => unidad.Estado == EstadoUnidad.Disponible),
             unidades.Count(unidad => unidad.Estado == EstadoUnidad.Reservada),
             unidades.Count(unidad => unidad.Estado == EstadoUnidad.Bloqueada));
-        return Task.FromResult(new InventarioInterno(conteo, unidades));
+        return new InventarioInterno(conteo, unidades);
     }
 }

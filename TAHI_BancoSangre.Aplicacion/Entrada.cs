@@ -35,6 +35,14 @@ internal static class Entrada
         ? valor
         : throw new EntradaInvalida("cantidad", "La cantidad debe ser mayor que cero.");
 
+    public static string Codigo(string? valor, string campo, int maximo)
+    {
+        var codigo = Texto(valor, campo, maximo).ToUpperInvariant();
+        if (codigo.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-')))
+            throw new EntradaInvalida(campo, "Usa letras ASCII, números, guion o guion bajo.");
+        return codigo;
+    }
+
     public static string? Grupo(string? valor)
     {
         var grupo = valor?.Trim().ToUpperInvariant();

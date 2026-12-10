@@ -122,12 +122,14 @@ Los workflows reutilizables se activan con pull requests hacia `develop`. Compil
 
 ## Documentación del equipo
 
+La [guía de persistencia de fase 4](database/README.md) describe la configuración local y el alcance del adaptador SQL Server.
+
 - [Arquitectura interna de la API](docs/arquitectura-api.md)
 - [Contratos iniciales con módulos hospitalarios y Almacén](docs/contratos-iniciales.md)
 - [Contrato OpenAPI de Banco de Sangre](docs/banco-sangre.openapi.yml)
-- [Recorridos de demostración de fases 2 y 3](docs/inventario-demo.openapi.yml)
+- [Recorridos de demostración](docs/inventario-demo.openapi.yml)
 - [Contrato OpenAPI propuesto para Almacén](docs/almacen.openapi.yml)
 
 CQRS, consultas con MediatR, réplica de lectura y auditoría de código son requisitos. SOLID, Clean Code y las condiciones de seguridad se aplican a cada entrega. El contexto distingue los acuerdos técnicos de los puntos pendientes con otros módulos y del diseño de infraestructura.
 
-Docker es el entorno previsto para SQL Server y para los componentes de la aplicación. La topología de SQL Server, la réplica, los volúmenes y las conexiones siguen sujetos a la decisión de infraestructura. La demostración actual usa almacenamiento local en memoria.
+Con la conexión de SQL Server configurada, la demostración local comparte persistencia entre donadores, inventario, solicitudes y suministro. La topología y la réplica de integración siguen pendientes.
