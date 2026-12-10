@@ -6,7 +6,7 @@ La API publica las rutas de integración cuando `Integracion__Habilitada=true`. 
 
 | Variable | Uso |
 | --- | --- |
-| `ConnectionStrings__BancoSangre` | Cadena de la primaria con el rol de aplicación. Aplica las migraciones hasta 017. |
+| `ConnectionStrings__BancoSangre` | Cadena de la primaria con el rol de aplicación. Aplica las migraciones en orden según [la guía de base de datos](../database/README.md). |
 | `Integracion__Habilitada` | Activa las rutas autenticadas. Por omisión están desactivadas. |
 | `Integracion__Autoridad` | URL HTTPS para descubrir metadatos OpenID Connect y claves de firma. |
 | `Integracion__Emisor` | Valor exacto del claim `iss`. |
@@ -45,9 +45,26 @@ El borrador tiene una ruta local de demostración cuando SQL está habilitado. L
 
 Para continuar CU-39 y CU-42 hay que acordar los valores de `unidad` y `almacen`, las claves y el área habilitadas, la URL, el mecanismo de autenticación, los permisos y el contrato desplegado; después conectar los casos de uso con autorización para el personal, aplicar las migraciones necesarias en el entorno elegido y realizar la prueba conjunta. La migración 018 no se aplica automáticamente a una base ya existente.
 
+## Demostración de urgencias y devoluciones
+
+El equipo utiliza las reglas ficticias `DEMO-F5-1` para verificar el backend. Las rutas requieren `Development`, una conexión a SQL Server, la migración `019` y `Demostracion__OperacionesClinicas=true`. Configura `Demostracion__MedicoUrgenciasUid` con un UUID ficticio distinto de `Persistencia__OperadorDemoUid`. La API solo acepta estas rutas por loopback. El contrato hospitalario `/api/v1` conserva sus reglas de despacho.
+
+| Operación | Identidad de demostración | Datos y efecto |
+| --- | --- | --- |
+| `POST /api/demo/solicitudes/{folio}/liberaciones-anticipadas` | `medico-urgencias` | Registra `idOperacion`, `motivo` y de 1 a 50 UID distintos en `unidades` para un folio urgente de Urgencias. Queda pendiente de autorización. |
+| `POST /api/demo/liberaciones-anticipadas/{uid}/autorizacion` | `banco-sangre` | Autoriza y registra el despacho en la misma transacción. Devuelve el `folioEntrega`, las unidades, la identidad del autorizante, las fechas y la versión de las reglas. |
+| `GET /api/demo/liberaciones-anticipadas/{uid}` | `medico-urgencias` o `banco-sangre` | Consulta el estado de la autorización y el folio de entrega, cuando exista. |
+| `POST /api/demo/devoluciones/{uid}/resolucion` | `banco-sangre` | Registra `idOperacion`, `disposicion`, `motivo` y `evidencia` de la evaluación ficticia. |
+
+La identidad indicada en la tabla se envía en `X-Servicio-Simulado`. La liberación anticipada conserva el saldo y vuelve a comprobar las unidades al autorizar. Requiere unidades disponibles, vigentes, del componente solicitado, sin bloqueo ni reserva y cuyo cruce esté pendiente. Una vez despachadas, la entrega se consulta por las rutas habituales. Si el folio se cancela antes de la autorización, el seguimiento muestra `cancelada` y la operación de despacho se rechaza. Repetir una autorización exitosa devuelve el mismo folio. Reusar el UID inicial con datos distintos devuelve `409`.
+
+La resolución requiere una devolución físicamente recibida en revisión. `REINCORPORAR` exige evidencia y que la unidad cumpla las condiciones existentes de elegibilidad del inventario. `RECHAZAR` mantiene la unidad fuera de disponibilidad. `BAJA` registra su retiro. El detalle interno conserva responsable, fecha, motivo y evidencia. El reintento idéntico devuelve la resolución guardada y los datos en conflicto devuelven `409`. La entrega previa y las cantidades de su solicitud se conservan.
+
+El recorrido `database/checks/Verify-Fase4.ps1` verifica la restricción de actores, los reintentos, las tres disposiciones y el historial cuando una unidad reincorporada vuelve a entregarse. Se ejecuta sobre una base temporal con datos ficticios.
+
 ## Entregas que quedan para el equipo
 
 | Responsable | Alcance y criterio de entrega |
 | --- | --- |
 | Integrante 2 | Conectar los clientes de Almacén con la API real para CU-39 y CU-42. Verificar credenciales del servicio, acuse, folio y reintentos con el equipo de Almacén. |
-| Integrante 3 | Completar la entrega anticipada de urgencia y la resolución de devoluciones. Confirmar las reglas con el responsable clínico y demostrar autorización, trazabilidad y bloqueo de unidades hasta su disposición. |
+| Integrante 3 | Entrega anticipada y resolución de devoluciones verificables en desarrollo. El uso hospitalario requeriría revisión clínica y un protocolo aprobado. |

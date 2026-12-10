@@ -7,11 +7,13 @@ public interface IDevoluciones
     Task<Registro<Guid>> SolicitarAsync(string modulo, Guid entrega, Guid unidad, Guid origen, string motivo, CancellationToken token);
     Task<bool> RecibirAsync(Guid devolucion, Guid operacion, string condicion, CancellationToken token);
     Task<DetalleDevolucion?> ConsultarAsync(Guid devolucion, CancellationToken token);
+    Task<Registro<DetalleDevolucion>> ResolverDemoAsync(Guid devolucion, Guid operacion, string disposicion, string motivo,
+        string? evidencia, CancellationToken token);
 }
 
 public sealed record DetalleDevolucion(Guid Uid, string FolioEntrega, Guid UnidadUid, string Estado,
     string Motivo, DateTime SolicitadaEn, DateTime? RecibidaEn, Guid? RecibidaPorUid, string? CondicionObservada,
-    DateTime? ResueltaEn, Guid? ResueltaPorUid, string? CodigoResolucion);
+    DateTime? ResueltaEn, Guid? ResueltaPorUid, string? CodigoResolucion, string? MotivoResolucion = null, string? EvidenciaResolucion = null);
 
 public sealed record ConsultarDevolucion(Guid Devolucion) : IRequest<DetalleDevolucion?>;
 
@@ -43,4 +45,24 @@ public sealed class RecibirDevolucionHandler(IDevoluciones devoluciones) : IRequ
     public Task<bool> Handle(RecibirDevolucion request, CancellationToken cancellationToken) =>
         devoluciones.RecibirAsync(Entrada.Uid(request.Devolucion, "devolucion"), Entrada.Uid(request.IdOperacion, "idOperacion"),
             Entrada.Texto(request.Condicion, "condicion", 500), cancellationToken);
+}
+
+public sealed record ResolverDevolucionDemo(Guid Devolucion, Guid IdOperacion, string? Disposicion, string? Motivo, string? Evidencia)
+    : IRequest<Registro<DetalleDevolucion>>;
+
+public sealed class ResolverDevolucionDemoHandler(IDevoluciones devoluciones)
+    : IRequestHandler<ResolverDevolucionDemo, Registro<DetalleDevolucion>>
+{
+    public Task<Registro<DetalleDevolucion>> Handle(ResolverDevolucionDemo request, CancellationToken token)
+    {
+        var disposicion = Entrada.Codigo(request.Disposicion, "disposicion", 24);
+        if (disposicion is not ("REINCORPORAR" or "RECHAZAR" or "BAJA"))
+            throw new EntradaInvalida("disposicion", "Usa REINCORPORAR, RECHAZAR o BAJA.");
+        var evidencia = disposicion == "REINCORPORAR" || request.Evidencia is not null
+            ? Entrada.Texto(request.Evidencia, "evidencia", 500)
+            : null;
+        return devoluciones.ResolverDemoAsync(Entrada.Uid(request.Devolucion, "devolucion"),
+            Entrada.Uid(request.IdOperacion, "idOperacion"), disposicion, Entrada.Texto(request.Motivo, "motivo", 500),
+            evidencia, token);
+    }
 }

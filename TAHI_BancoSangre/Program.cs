@@ -50,6 +50,7 @@ public static class AplicacionWeb
         var desarrollo = builder.Environment.IsDevelopment();
         var primaria = builder.Configuration.GetConnectionString("BancoSangre");
         var sqlHabilitado = desarrollo && !string.IsNullOrWhiteSpace(primaria);
+        var operacionesClinicasDemo = sqlHabilitado && builder.Configuration.GetValue<bool>("Demostracion:OperacionesClinicas");
         var integracion = builder.Configuration.GetValue<bool>("Integracion:Habilitada")
             ? new SeguridadServicios(builder.Configuration.GetSection("Integracion"))
             : null;
@@ -64,7 +65,9 @@ public static class AplicacionWeb
         {
             options.RegisterServicesFromAssemblyContaining<ConsultarEstadoHandler>();
             // La confirmación saliente se habilitará solo cuando se acuerden URL, identidad y permisos de Almacén.
-            options.TypeEvaluator = tipo => tipo != typeof(ConfirmarRequisicionHandler) && (desarrollo
+            options.TypeEvaluator = tipo => tipo != typeof(ConfirmarRequisicionHandler)
+                && (operacionesClinicasDemo || (tipo != typeof(LiberacionAnticipadaDemoHandler) && tipo != typeof(ResolverDevolucionDemoHandler)))
+                && (desarrollo
                 ? sqlHabilitado || !CasosConSql.Contains(tipo)
                 : tipo == typeof(ConsultarEstadoHandler) || (integracion is not null && CasosIntegracion.Contains(tipo)));
         });
@@ -81,6 +84,13 @@ public static class AplicacionWeb
                     throw new InvalidOperationException("Configura Persistencia:OperadorDemoUid para el entorno de desarrollo.");
                 }
                 var operador = operadorDemo;
+                if (operacionesClinicasDemo)
+                {
+                    if (!Guid.TryParse(builder.Configuration["Demostracion:MedicoUrgenciasUid"], out var medico)
+                        || medico == Guid.Empty || medico == operador)
+                        throw new InvalidOperationException("Configura un médico ficticio distinto del operador para la demostración clínica.");
+                    builder.Services.AddScoped<ILiberacionAnticipadaDemo>(_ => new LiberacionAnticipadaDemoSqlServer(primaria!, medico, operador));
+                }
 
                 var replica = builder.Configuration.GetConnectionString("BancoSangreLectura");
                 builder.Services.AddScoped<IDonadores>(_ => new DonadoresSqlServer(primaria!, operador));
@@ -168,7 +178,7 @@ public static class AplicacionWeb
 
         if (desarrollo && (integracion is null || builder.Configuration.GetValue<bool>("Integracion:PermitirDemoLocal")))
         {
-            app.MapearCasosDemostracion(sqlHabilitado);
+            app.MapearCasosDemostracion(sqlHabilitado, operacionesClinicasDemo);
         }
 
         if (integracion is not null)

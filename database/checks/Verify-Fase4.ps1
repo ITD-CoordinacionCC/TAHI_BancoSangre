@@ -182,6 +182,8 @@ PRINT 'SQL: dos sesiones compitieron por una sola unidad.';
     # Las lecturas también deben usar la base temporal, no los secretos locales.
     $env:ConnectionStrings__BancoSangreLectura = $env:ConnectionStrings__BancoSangre
     $env:Persistencia__OperadorDemoUid = [Guid]::NewGuid().ToString()
+    $env:Demostracion__OperacionesClinicas = 'true'
+    $env:Demostracion__MedicoUrgenciasUid = [Guid]::NewGuid().ToString()
     $env:Avisos__Clave = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
     $env:BANCO_SANGRE_TEST_ALMACEN_SQL = $env:ConnectionStrings__BancoSangre
     try {
@@ -745,6 +747,136 @@ IF (SELECT COUNT(*) FROM req.ReturnRequest rr JOIN req.DeliveryUnit du ON du.Del
     THROW 51930, 'Una unidad no puede devolverse y transfundirse al mismo tiempo.', 1;
 "@
     'Verificada: una devolución y una transfusión simultáneas no se aceptan para la misma unidad.'
+
+    $uuids = @(1..3 | ForEach-Object { [Guid]::NewGuid() })
+    $unidadReincorporada, $unidadBaja, $unidadRechazada = $uuids
+    $origenUrgencia = [Guid]::NewGuid()
+    $urgencia = Enviar 'solicitudes' @{
+        uidSolicitudOrigen=$origenUrgencia; uidPaciente=[Guid]::NewGuid(); uidTriage=[Guid]::NewGuid()
+        componente='ERITROCITOS'; cantidad=3; prioridad='URGENTE'
+    } 201 'urgencias'
+    $normal = Enviar 'solicitudes' @{
+        uidSolicitudOrigen=[Guid]::NewGuid(); uidPaciente=[Guid]::NewGuid(); componente='ERITROCITOS'; cantidad=1; prioridad='NORMAL'
+    } 201 'urgencias'
+    EjecutarSql @"
+INSERT inv.BloodUnit (UnitUid, UnitNumber, ComponentCode, ProductVariantCode, PreservationPolicyId,
+    ABOGroup, RhD, BloodGroupVerifiedAtUtc, CollectedAtUtc, ExpiresAtUtc, Status, CurrentLocationId, CreatedByUid)
+SELECT datos.Uid, datos.Numero, 'ERITROCITOS','CHECK-SUM', p.PreservationPolicyId, 'O','POS',SYSUTCDATETIME(),
+    DATEADD(day,-1,SYSUTCDATETIME()),DATEADD(day,1,SYSUTCDATETIME()),'AVAILABLE',
+    (SELECT StorageLocationId FROM inv.StorageLocation WHERE LocationCode='CHECK-SUM'),NEWID()
+FROM cat.PreservationPolicy p CROSS JOIN (VALUES ('$unidadReincorporada','CHECK-F5-RET'),
+    ('$unidadBaja','CHECK-F5-BAJA'), ('$unidadRechazada','CHECK-F5-RECH')) datos(Uid, Numero)
+WHERE p.ProductVariantCode='CHECK-SUM';
+"@
+    $datosExcepcion = @{ idOperacion=[Guid]::NewGuid(); motivo='Ejercicio ficticio de urgencia'; unidades=$uuids }
+    $rutaExcepcion = "solicitudes/$($urgencia.folio)/liberaciones-anticipadas"
+    Enviar "solicitudes/$($normal.folio)/liberaciones-anticipadas" $datosExcepcion 409 'medico-urgencias' | Out-Null
+    Enviar $rutaExcepcion $datosExcepcion 401 | Out-Null
+    $folioPorCancelar = Enviar 'solicitudes' @{
+        uidSolicitudOrigen=[Guid]::NewGuid(); uidPaciente=[Guid]::NewGuid(); uidTriage=[Guid]::NewGuid()
+        componente='ERITROCITOS'; cantidad=1; prioridad='URGENTE'
+    } 201 'urgencias'
+    $liberacionPorCancelar = Enviar "solicitudes/$($folioPorCancelar.folio)/liberaciones-anticipadas" @{
+        idOperacion=[Guid]::NewGuid(); motivo='Prueba de cancelación del folio'; unidades=@($unidadBaja)
+    } 201 'medico-urgencias'
+    Enviar "solicitudes/$($folioPorCancelar.folio)/cancelacion" @{
+        uidCancelacionOrigen=[Guid]::NewGuid(); motivo='Ejercicio cancelado'
+    } 200 'urgencias' | Out-Null
+    Enviar "liberaciones-anticipadas/$($liberacionPorCancelar.uid)/autorizacion" @{} 409 | Out-Null
+    $liberacionCancelada = Invoke-RestMethod "$uri/api/demo/liberaciones-anticipadas/$($liberacionPorCancelar.uid)" -Headers $h
+    if ($liberacionCancelada.estado -ne 'cancelada' -or $liberacionCancelada.folioEntrega) {
+        throw 'El seguimiento debe reflejar la cancelación del folio sin despacho.'
+    }
+    $pendiente = Enviar $rutaExcepcion $datosExcepcion 201 'medico-urgencias'
+    if ($pendiente.estado -ne 'pendiente_autorizacion' -or $pendiente.folioEntrega -or
+        [string]$pendiente.solicitadaPorUid -ne $env:Demostracion__MedicoUrgenciasUid) {
+        throw 'El registro de urgencia no conservó al solicitante o despachó sin autorización.'
+    }
+    $datosExcepcionReordenados = $datosExcepcion.Clone()
+    $datosExcepcionReordenados.unidades = @($unidadRechazada, $unidadBaja, $unidadReincorporada)
+    Enviar $rutaExcepcion $datosExcepcionReordenados 200 'medico-urgencias' | Out-Null
+    $datosExcepcionReordenados.motivo = 'Motivo con cambio'
+    Enviar $rutaExcepcion $datosExcepcionReordenados 409 'medico-urgencias' | Out-Null
+    Enviar "suministro/solicitudes/$($urgencia.folio)/entregas" @{
+        uidOperacionOrigen=[Guid]::NewGuid(); unidades=$uuids
+    } 409 | Out-Null
+    $rutaAutorizacion = "liberaciones-anticipadas/$($pendiente.uid)/autorizacion"
+    Enviar $rutaAutorizacion @{} 401 'medico-urgencias' | Out-Null
+    EjecutarSql "UPDATE inv.BloodUnit SET Status='PENDING_TESTS' WHERE UnitUid='$unidadBaja';"
+    Enviar $rutaAutorizacion @{} 409 | Out-Null
+    $saldoAntesDeAutorizar = Invoke-RestMethod "$uri/api/demo/solicitudes/$($urgencia.folio)" -Headers @{ 'X-Servicio-Simulado'='urgencias' }
+    if ($saldoAntesDeAutorizar.entregadas -ne 0) { throw 'El rechazo de una unidad provocó un despacho parcial.' }
+    EjecutarSql "UPDATE inv.BloodUnit SET Status='AVAILABLE' WHERE UnitUid='$unidadBaja';"
+    $emitida = Enviar $rutaAutorizacion @{} 201
+    $emitidaOtraVez = Enviar $rutaAutorizacion @{} 200
+    $seguimiento = Invoke-RestMethod "$uri/api/demo/liberaciones-anticipadas/$($pendiente.uid)" -Headers $h
+    if ($emitida.estado -ne 'despachada' -or $emitida.folioEntrega -ne $emitidaOtraVez.folioEntrega -or
+        $seguimiento.folioEntrega -ne $emitida.folioEntrega -or $seguimiento.unidades.Count -ne 3 -or
+        [string]$seguimiento.autorizadaPorUid -ne $env:Persistencia__OperadorDemoUid -or
+        -not $seguimiento.solicitadaEn -or -not $seguimiento.autorizadaEn -or $seguimiento.versionReglas -ne 'DEMO-F5-1') {
+        throw 'La autorización, los responsables o el seguimiento del despacho son incorrectos.'
+    }
+    $entregaUrgente = Invoke-RestMethod "$uri/api/demo/entregas/$($emitida.folioEntrega)" -Headers @{ 'X-Servicio-Simulado'='urgencias' }
+    if ($entregaUrgente.unidades.Count -ne 3) { throw 'El comprobante no concuerda con la excepción autorizada.' }
+
+    foreach ($caso in @(
+        @{ unidad=$unidadReincorporada; disposicion='REINCORPORAR'; estado='aceptada' },
+        @{ unidad=$unidadBaja; disposicion='BAJA'; estado='baja' },
+        @{ unidad=$unidadRechazada; disposicion='RECHAZAR'; estado='rechazada' }
+    )) {
+        $rutaUnidad = "entregas/$($emitida.folioEntrega)/unidades/$($caso.unidad)"
+        $devolucionDemo = Enviar "$rutaUnidad/devoluciones" @{
+            idOperacionOrigen=[Guid]::NewGuid(); motivo='Devolución de una unidad ficticia'
+        } 201 'urgencias'
+        $rutaRecepcionDemo = "devoluciones/$($devolucionDemo.idRegistro)/recepcion"
+        $rutaResolucionDemo = "devoluciones/$($devolucionDemo.idRegistro)/resolucion"
+        $recepcionDemo = @{ idOperacion=[Guid]::NewGuid(); condicion='Condición observada en simulación' }
+        $resolucionDemo = @{ idOperacion=[Guid]::NewGuid(); disposicion=$caso.disposicion; motivo='Decisión de demostración'; evidencia='Registro ficticio de conservación' }
+        Enviar $rutaResolucionDemo $resolucionDemo 409 | Out-Null
+        Enviar $rutaRecepcionDemo $recepcionDemo 201 | Out-Null
+        EjecutarSql "IF EXISTS (SELECT 1 FROM inv.vw_AvailableBloodUnit WHERE UnitUid='$($caso.unidad)') THROW 51940, 'Unidad en revisión disponible.', 1;"
+        Enviar $rutaResolucionDemo $resolucionDemo 401 'urgencias' | Out-Null
+        if ($caso.disposicion -eq 'REINCORPORAR') {
+            $sinEvidencia = $resolucionDemo.Clone()
+            $sinEvidencia.Remove('evidencia')
+            Enviar $rutaResolucionDemo $sinEvidencia 400 | Out-Null
+        }
+        $resuelta = Enviar $rutaResolucionDemo $resolucionDemo 201
+        $repetida = Enviar $rutaResolucionDemo $resolucionDemo 200
+        if ($resuelta.estado -ne $caso.estado -or $resuelta.resueltaEn -ne $repetida.resueltaEn -or
+            [string]$resuelta.resueltaPorUid -ne $env:Persistencia__OperadorDemoUid -or
+            $resuelta.motivoResolucion -ne $resolucionDemo.motivo -or $resuelta.evidenciaResolucion -ne $resolucionDemo.evidencia) {
+            throw 'La disposición no conservó la trazabilidad o el acuse.'
+        }
+        $resolucionDemo.motivo = 'Esto no debe sobrescribir la resolución'
+        Enviar $rutaResolucionDemo $resolucionDemo 409 | Out-Null
+        Enviar $rutaRecepcionDemo $recepcionDemo 200 | Out-Null
+        Enviar "$rutaUnidad/devoluciones" @{ idOperacionOrigen=[Guid]::NewGuid(); motivo='Otra devolución' } 409 'urgencias' | Out-Null
+        Enviar "$rutaUnidad/destinos" @{
+            idOperacionOrigen=[Guid]::NewGuid(); destino='TRANSFUNDIDA'; informadoEn=(ObtenerHoraSqlUtc)
+        } 409 'urgencias' | Out-Null
+    }
+    EjecutarSql @"
+IF NOT EXISTS (SELECT 1 FROM inv.vw_AvailableBloodUnit WHERE UnitUid='$unidadReincorporada')
+    OR EXISTS (SELECT 1 FROM inv.vw_AvailableBloodUnit WHERE UnitUid IN ('$unidadBaja','$unidadRechazada'))
+    THROW 51941, 'La existencia no corresponde a las disposiciones registradas.', 1;
+IF NOT EXISTS (SELECT 1 FROM inv.BloodUnit WHERE UnitUid='$unidadBaja' AND Status='DISCARDED')
+    THROW 51942, 'No se registró la baja de la unidad.', 1;
+DECLARE @solicitud uniqueidentifier = '$([Guid]::ParseExact($normal.folio.Substring(4), 'N'))', @muestra uniqueidentifier = NEWID(),
+    @lista nvarchar(max) = N'["$unidadReincorporada"]', @actor uniqueidentifier = NEWID(), @operacion uniqueidentifier = NEWID();
+INSERT don.Sample (SampleUid, HospitalRequestId, SampleTypeCode, CollectedAtUtc, Status)
+SELECT @muestra, HospitalRequestId, 'DEMO', SYSUTCDATETIME(), 'COLLECTED' FROM req.HospitalRequest WHERE RequestUid=@solicitud;
+EXEC req.ApplySupplyOperation 'CRUCE', @solicitud, @lista, @actor, @muestra, 1;
+EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor;
+EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion=@operacion;
+IF (SELECT COUNT(*) FROM req.DeliveryUnit du JOIN inv.BloodUnit u ON u.BloodUnitId=du.BloodUnitId WHERE u.UnitUid='$unidadReincorporada') <> 2
+    THROW 51943, 'El nuevo despacho no conservó el historial del previo.', 1;
+"@
+    $saldoUrgente = Invoke-RestMethod "$uri/api/demo/solicitudes/$($urgencia.folio)" -Headers @{ 'X-Servicio-Simulado'='urgencias' }
+    if ($saldoUrgente.entregadas -ne 3 -or $saldoUrgente.pendientesDeEntrega -ne 0) {
+        throw 'Las devoluciones alteraron el saldo histórico de la solicitud original.'
+    }
+    'Verificados: autorización anticipada, seguimiento, idempotencia, tres disposiciones y nuevo despacho con historial.'
 } finally {
     if ($api -and -not $api.HasExited) { Stop-Process -Id $api.Id }
     if ($avisos -and -not $avisos.HasExited) { Stop-Process -Id $avisos.Id }

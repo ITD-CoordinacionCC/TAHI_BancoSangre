@@ -46,11 +46,35 @@ public sealed class DevolucionesSqlServer(string primaria, Guid operador) : IDev
         catch (SqlException error) when (error.Number is 51230 or 51231 or 51232) { throw Traducir(error.Number); }
     }
 
+    public async Task<Registro<DetalleDevolucion>> ResolverDemoAsync(Guid devolucion, Guid operacion, string disposicion,
+        string motivo, string? evidencia, CancellationToken token)
+    {
+        await using var conexion = new SqlConnection(primaria);
+        await using var cmd = new SqlCommand("req.ResolveUnitReturnDemo", conexion) { CommandType = CommandType.StoredProcedure };
+        cmd.Parameters.Add("@uid", SqlDbType.UniqueIdentifier).Value = devolucion;
+        cmd.Parameters.Add("@operacion", SqlDbType.UniqueIdentifier).Value = operacion;
+        cmd.Parameters.Add("@operador", SqlDbType.UniqueIdentifier).Value = operador;
+        cmd.Parameters.Add("@decision", SqlDbType.VarChar, 24).Value = disposicion;
+        cmd.Parameters.Add("@motivo", SqlDbType.NVarChar, 500).Value = motivo;
+        cmd.Parameters.Add("@evidencia", SqlDbType.NVarChar, 500).Value = (object?)evidencia ?? DBNull.Value;
+        int codigo;
+        try
+        {
+            await conexion.OpenAsync(token);
+            codigo = (int)(await cmd.ExecuteScalarAsync(token))!;
+        }
+        catch (SqlException error) when (error.Number is 51230 or 51231 or 51232) { throw Traducir(error.Number); }
+
+        var detalle = await ConsultarAsync(devolucion, token) ?? throw new InvalidOperationException("No se guardó la resolución.");
+        return new Registro<DetalleDevolucion>(codigo == 0 ? EstadoRegistro.Creado : EstadoRegistro.Existente, detalle);
+    }
+
     public async Task<DetalleDevolucion?> ConsultarAsync(Guid devolucion, CancellationToken token)
     {
         const string sql = """
             SELECT d.DeliveryUid, u.UnitUid, r.Status, r.Reason, r.RequestedAtUtc,
-                r.ReceivedAtUtc, r.ReceivedByUid, r.ObservedCondition, r.ResolvedAtUtc, r.ResolvedByUid, r.ResolutionCode
+                r.ReceivedAtUtc, r.ReceivedByUid, r.ObservedCondition, r.ResolvedAtUtc, r.ResolvedByUid, r.ResolutionCode,
+                r.ResolutionReason, r.ResolutionEvidence
             FROM req.ReturnRequest r
             JOIN req.DeliveryUnit du ON du.DeliveryUnitId = r.DeliveryUnitId
             JOIN req.Delivery d ON d.DeliveryId = du.DeliveryId
@@ -78,7 +102,8 @@ public sealed class DevolucionesSqlServer(string primaria, Guid operador) : IDev
             lector.GetString(3), Utc(lector.GetDateTime(4)), lector.IsDBNull(5) ? null : Utc(lector.GetDateTime(5)),
             lector.IsDBNull(6) ? null : lector.GetGuid(6), lector.IsDBNull(7) ? null : lector.GetString(7),
             lector.IsDBNull(8) ? null : Utc(lector.GetDateTime(8)), lector.IsDBNull(9) ? null : lector.GetGuid(9),
-            lector.IsDBNull(10) ? null : lector.GetString(10));
+            lector.IsDBNull(10) ? null : lector.GetString(10), lector.IsDBNull(11) ? null : lector.GetString(11),
+            lector.IsDBNull(12) ? null : lector.GetString(12));
     }
 
     private static DateTime Utc(DateTime valor) => DateTime.SpecifyKind(valor, DateTimeKind.Utc);

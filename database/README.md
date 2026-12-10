@@ -1,8 +1,8 @@
-# Fase 4 | SQL Server
+# SQL Server de Banco de Sangre
 
 ## Preparar la base de desarrollo
 
-Los scripts se aplican en orden numérico. Ejecuta `001_Create_BancoSangreDb.sql` al crear una base de desarrollo. Para una base que ya tiene el esquema inicial, ejecuta `002` a `018`. Si ya aplicaste hasta `015`, ejecuta las migraciones `016`, `017` y `018` en ese orden. Con `sqlcmd`, usa `-b` para detener el proceso al primer error.
+Los scripts se aplican en orden numérico. Ejecuta `001_Create_BancoSangreDb.sql` al crear una base de desarrollo. Para una base que ya tiene el esquema inicial, ejecuta las migraciones pendientes hasta `019` en orden numérico. Si ya aplicaste hasta `018`, aplica `019_UrgenciasDevolucionesDemo.sql`. Con `sqlcmd`, usa `-b` para detener el proceso al primer error.
 
 Para Docker, configura `MSSQL_SA_PASSWORD` en una copia local de `.env.example` fuera del repositorio. Desde esta carpeta, inicia SQL Server y aplica los scripts. El paso `schema` corresponde a una base nueva.
 
@@ -99,6 +99,6 @@ $env:ConnectionStrings__BancoSangreLectura = "Server=127.0.0.1,14334;Database=Ba
 
 También se requiere la conexión y el operador de la primaria descritos arriba. La instalación se verificó con dos contenedores y una base ficticia: se comprobó que un cambio llegó a la secundaria y que la cuenta de consulta no puede actualizar datos. El grupo es asíncrono y no ofrece conmutación automática. No ejecutes el instalador sobre una réplica ya configurada ni uses esta configuración de desarrollo para producción.
 
-La autenticación entre servicios y la recepción por entrega están implementadas en las rutas de [integración hospitalaria](../docs/integracion-fase5.md). Queda pendiente configurar y verificar el emisor real con cada módulo. También quedan pendientes la entrega anticipada de urgencias, Almacén y la resolución clínica de devoluciones. La corrección de discrepancias de recepción requiere un procedimiento acordado con el hospital. El servicio de avisos y las rutas de demostración se configuran para desarrollo local.
+La autenticación entre servicios y la recepción por entrega están implementadas en las rutas de [integración hospitalaria](../docs/integracion-fase5.md). Queda pendiente configurar y verificar el emisor real con cada módulo. La fase 5 incluye la [demostración de urgencias y devoluciones](../docs/integracion-fase5.md#demostración-de-urgencias-y-devoluciones) con la migración `019`. Quedan pendientes la conexión real con Almacén y la validación clínica para un entorno hospitalario. La corrección de discrepancias de recepción requiere un procedimiento acordado con el hospital. El servicio de avisos y las rutas de demostración se configuran para desarrollo local.
 
 El laboratorio usa el catálogo activo y el procesamiento requiere una política vigente. La liberación depende de una revisión generada por el flujo clínico autorizado. El rol de la API puede leer revisiones, con permisos de escritura denegados. Los catálogos y las revisiones del ensayo son ficticios y existen únicamente en la base temporal.

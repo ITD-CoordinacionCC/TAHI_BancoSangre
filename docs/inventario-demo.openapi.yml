@@ -246,6 +246,94 @@ paths:
         '401': {description: Falta el operador simulado.}
         '404': {description: Devolución inexistente.}
         '503': {description: Base de datos no disponible.}
+  /api/demo/solicitudes/{folio}/liberaciones-anticipadas:
+    post:
+      summary: Solicitar liberación anticipada de demostración
+      description: Requiere activar las operaciones clínicas ficticias en desarrollo. El folio urgente pertenece a Urgencias.
+      parameters:
+        - {name: folio, in: path, required: true, schema: {type: string}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: medico-urgencias}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idOperacion, motivo, unidades]
+              properties:
+                idOperacion: {type: string, format: uuid}
+                motivo: {type: string, minLength: 1, maxLength: 500}
+                unidades:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  uniqueItems: true
+                  items: {type: string, format: uuid}
+      responses:
+        '201': {description: Solicitud de liberación pendiente de autorización.}
+        '200': {description: Reintento idéntico. Devuelve el mismo UID y el estado actual.}
+        '400': {description: Datos inválidos.}
+        '401': {description: Falta el médico simulado.}
+        '404': {description: Folio inexistente para Urgencias o ruta deshabilitada.}
+        '409': {description: Folio sin prioridad urgente, estado incompatible o conflicto de UID.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/liberaciones-anticipadas/{uid}:
+    get:
+      summary: Consultar el seguimiento de la liberación anticipada ficticia
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, enum: [medico-urgencias, banco-sangre]}}
+      responses:
+        '200': {description: Motivo, unidades, solicitante, autorizante, fechas y folio de entrega cuando exista.}
+        '400': {description: UID inválido.}
+        '401': {description: Falta el actor simulado.}
+        '404': {description: Liberación inexistente o ruta deshabilitada.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/liberaciones-anticipadas/{uid}/autorizacion:
+    post:
+      summary: Autorizar y despachar una liberación anticipada ficticia
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      responses:
+        '201': {description: Autorizada y despachada en una sola transacción.}
+        '200': {description: Autorización ya registrada. Conserva el folio de entrega.}
+        '400': {description: UID inválido.}
+        '401': {description: Falta el operador simulado.}
+        '404': {description: Liberación o unidad inexistente, o ruta deshabilitada.}
+        '409': {description: Estatus, saldo o elegibilidad incompatible.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/devoluciones/{uid}/resolucion:
+    post:
+      summary: Resolver una devolución físicamente recibida con las reglas ficticias
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idOperacion, disposicion, motivo]
+              properties:
+                idOperacion: {type: string, format: uuid}
+                disposicion: {type: string, enum: [REINCORPORAR, RECHAZAR, BAJA]}
+                motivo: {type: string, minLength: 1, maxLength: 500}
+                evidencia: {type: string, minLength: 1, maxLength: 500}
+              if:
+                properties:
+                  disposicion: {const: REINCORPORAR}
+              then:
+                required: [evidencia]
+      responses:
+        '201': {description: Resolución con responsable, fecha, motivo y evidencia.}
+        '200': {description: Reintento idéntico. Conserva la resolución registrada.}
+        '400': {description: Datos inválidos.}
+        '401': {description: Falta el operador simulado.}
+        '404': {description: Devolución inexistente o ruta deshabilitada.}
+        '409': {description: Disposición previa, unidad no elegible o devolución aún sin recibir.}
+        '503': {description: Base de datos no disponible.}
   /api/demo/devoluciones/{uid}/recepcion:
     post:
       summary: Registrar recepción de devolución para revisión (CU-31 parcial)

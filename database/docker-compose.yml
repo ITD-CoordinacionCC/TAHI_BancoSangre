@@ -109,6 +109,7 @@ services:
         && /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -P "$$MSSQL_SA_PASSWORD" -C -b -i /scripts/016_RecepcionPorEntrega.sql
         && /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -P "$$MSSQL_SA_PASSWORD" -C -b -i /scripts/017_TrazabilidadHemovigilancia.sql
         && /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -P "$$MSSQL_SA_PASSWORD" -C -b -i /scripts/018_BorradoresAlmacen.sql
+        && /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -P "$$MSSQL_SA_PASSWORD" -C -b -i /scripts/019_UrgenciasDevolucionesDemo.sql
 
 volumes:
   banco_sangre_sql_data:
