@@ -33,7 +33,9 @@ public static class AplicacionWeb
         if (desarrollo)
         {
             builder.Services.AddSingleton<IDonadores, DonadoresEnMemoria>();
-            builder.Services.AddSingleton<IInventarioLectura, InventarioEnMemoria>();
+            builder.Services.AddSingleton<InventarioEnMemoria>();
+            builder.Services.AddSingleton<IInventarioLectura>(sp => sp.GetRequiredService<InventarioEnMemoria>());
+            builder.Services.AddSingleton<IInventarioEscritura>(sp => sp.GetRequiredService<InventarioEnMemoria>());
             builder.Services.AddSingleton<ISolicitudes, SolicitudesEnMemoria>();
             builder.Services.ConfigureHttpJsonOptions(options =>
                 options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<EstadoUnidad>(JsonNamingPolicy.CamelCase)));

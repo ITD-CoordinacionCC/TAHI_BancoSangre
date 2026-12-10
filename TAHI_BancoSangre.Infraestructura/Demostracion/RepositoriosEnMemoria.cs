@@ -55,9 +55,10 @@ public sealed class DonadoresEnMemoria : IDonadores
     }
 }
 
-public sealed class InventarioEnMemoria : IInventarioLectura
+public sealed class InventarioEnMemoria : IInventarioLectura, IInventarioEscritura
 {
-    private readonly UnidadInventario[] unidades =
+    private readonly Lock puerta = new();
+    private readonly List<UnidadInventario> unidades =
     [
         new(Guid.NewGuid(), "ERITROCITOS", EstadoUnidad.Disponible),
         new(Guid.NewGuid(), "ERITROCITOS", EstadoUnidad.Reservada),
@@ -65,10 +66,29 @@ public sealed class InventarioEnMemoria : IInventarioLectura
         new(Guid.NewGuid(), "PLASMA", EstadoUnidad.Disponible)
     ];
 
-    public IReadOnlyList<UnidadInventario> Consultar(string? componente, EstadoUnidad? estado) =>
-        unidades.Where(unidad =>
-            (componente is null || string.Equals(componente, unidad.Componente, StringComparison.OrdinalIgnoreCase))
-            && (estado is null || unidad.Estado == estado)).ToArray();
+    public bool RegistrarIngreso(UnidadInventario unidad)
+    {
+        lock (puerta)
+        {
+            if (unidades.Any(existente => existente.Uid == unidad.Uid))
+            {
+                return false;
+            }
+
+            unidades.Add(unidad);
+            return true;
+        }
+    }
+
+    public IReadOnlyList<UnidadInventario> Consultar(string? componente, EstadoUnidad? estado)
+    {
+        lock (puerta)
+        {
+            return unidades.Where(unidad =>
+                (componente is null || string.Equals(componente, unidad.Componente, StringComparison.OrdinalIgnoreCase))
+                && (estado is null || unidad.Estado == estado)).ToArray();
+        }
+    }
 }
 
 public sealed class SolicitudesEnMemoria : ISolicitudes

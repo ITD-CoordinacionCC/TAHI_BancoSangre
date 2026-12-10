@@ -1,6 +1,6 @@
 # Contratos iniciales de Banco de Sangre
 
-Base de integración de fase 1, pendiente de confirmación con los equipos responsables. Los archivos [Banco de Sangre](banco-sangre.openapi.yml) y [Almacén](almacen.openapi.yml) contienen rutas, campos, respuestas HTTP y ejemplos ficticios. La API incluye `GET /api/estado` y cinco operaciones de demostración en `/api/demo`. Las rutas `/api/v1` de estos contratos se mantienen como propuesta de integración.
+Base de integración pendiente de confirmación con los equipos responsables. Los archivos [Banco de Sangre](banco-sangre.openapi.yml) y [Almacén](almacen.openapi.yml) contienen rutas, campos, respuestas HTTP y ejemplos ficticios. La API incluye `GET /api/estado` y seis operaciones de demostración en `/api/demo`, documentadas en [recorridos de demostración](inventario-demo.openapi.yml). Las rutas `/api/v1` de estos contratos se mantienen como propuesta de integración.
 
 ## Identificación
 

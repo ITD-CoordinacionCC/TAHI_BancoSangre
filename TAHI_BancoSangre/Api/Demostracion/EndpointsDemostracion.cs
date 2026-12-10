@@ -60,6 +60,14 @@ internal static class EndpointsDemostracion
         demo.MapGet("/inventario", async (string? componente, string? estado, ISender sender, CancellationToken token) =>
             Results.Ok(await sender.Send(new ConsultarInventario(componente, estado), token)));
 
+        demo.MapPost("/inventario/ingresos", async (RegistrarIngreso entrada, ISender sender, CancellationToken token) =>
+        {
+            var unidad = await sender.Send(entrada, token);
+            return unidad is null
+                ? Results.Problem(statusCode: 409, title: "El UID de la unidad ya está registrado.")
+                : Results.Created($"{RutaBase}/inventario", unidad);
+        });
+
         demo.MapPost("/solicitudes", async (NuevaSolicitud entrada, HttpContext context, ISender sender, CancellationToken token) =>
         {
             if (ObtenerModulo(context) is not { } modulo)

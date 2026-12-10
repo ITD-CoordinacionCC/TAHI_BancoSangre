@@ -2,9 +2,9 @@
 
 Sistema de gestión y procesos del área de banco de sangre.
 
-## Fase 1
+## Fase 2
 
-La API ASP.NET Core .NET 10 incluye los cinco casos prioritarios de fase 1. La solución separa Dominio, Aplicación, Infraestructura y API. Los casos usan CQRS, MediatR y adaptadores en memoria con datos ficticios. La demostración se habilita en Development y restringe las operaciones al equipo local. Los datos se reinician al detener la API.
+La API ASP.NET Core .NET 10 continúa la base de fase 1 y presenta el primer recorrido de fase 2: registro y consulta de donadores, ingreso y consulta de inventario, y recepción y consulta de solicitudes. La solución separa Dominio, Aplicación, Infraestructura y API. Los casos usan CQRS, MediatR y adaptadores en memoria con datos ficticios. La demostración se habilita en Development y restringe las operaciones al equipo local. Los datos se reinician al detener la API.
 
 ### Ejecución local
 
@@ -22,11 +22,34 @@ Las operaciones de prueba están bajo `http://localhost:5080/api/demo`. La inter
 |---|---|---|
 | CU-02 | `POST /donadores` | JSON con `referencia` y `nombre` ficticios. Repetir la referencia con el mismo nombre devuelve el mismo UID. |
 | CU-03 | `GET /donadores/{uid}/historial` | UID del registro o `50000000-0000-4000-8000-000000000001` para el registro de ejemplo. |
-| CU-15 | `GET /inventario` | Filtros opcionales `componente` y `estado`. Estados disponibles para la consulta: `disponible`, `reservada` y `bloqueada`. |
+| CU-15 | `GET /inventario` | Filtros opcionales `componente` y `estado`. Estados disponibles para la consulta: `disponible`, `reservada`, `bloqueada` y `pendienteLiberacion`. |
+| CU-11 | `POST /inventario/ingresos` | JSON con `uid`, `componente`, `ubicacion` y `caducidad` (fecha y hora con zona). La unidad se registra como `pendienteLiberacion`, sin contarla disponible; un UID repetido devuelve `409`. |
 | CU-21 | `POST /solicitudes` | JSON con `uidSolicitudOrigen`, `uidPaciente`, `componente`, `cantidad`, `prioridad` y `uidTriage` opcional. |
 | CU-22 | `GET /solicitudes/{folio}` | Folio devuelto por CU-21 e identidad del mismo servicio simulado. |
 
 CU-21 y CU-22 requieren la cabecera `X-Servicio-Simulado` con uno de estos valores: `urgencias`, `quirofano` o `piso-hospitalario`. Reenviar el mismo contenido devuelve el folio original. Si cambia el contenido con el mismo ID, la API devuelve `409`. Si otro módulo consulta ese folio, devuelve `404`.
+
+### Probar el primer recorrido
+
+Con la API ejecutándose en Development, abre otra terminal PowerShell y usa solo datos ficticios:
+
+```powershell
+$api = 'http://localhost:5080/api/demo'
+$donador = @{ referencia = 'EJEMPLO-01'; nombre = 'Persona ficticia' } | ConvertTo-Json
+$registro = Invoke-RestMethod -Method Post -Uri "$api/donadores" -ContentType 'application/json' -Body $donador
+Invoke-RestMethod -Uri "$api/donadores/$($registro.uid)/historial"
+
+$unidad = @{ uid = [guid]::NewGuid().ToString(); componente = 'PLASMA'; ubicacion = 'A1'; caducidad = '2027-12-31T12:00:00Z' } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$api/inventario/ingresos" -ContentType 'application/json' -Body $unidad
+Invoke-RestMethod -Uri "$api/inventario?estado=pendienteLiberacion"
+
+$solicitud = @{ uidSolicitudOrigen = [guid]::NewGuid().ToString(); uidPaciente = [guid]::NewGuid().ToString(); componente = 'PLASMA'; cantidad = 2; prioridad = 'URGENTE' } | ConvertTo-Json
+$cabecera = @{ 'X-Servicio-Simulado' = 'quirofano' }
+$acuse = Invoke-RestMethod -Method Post -Uri "$api/solicitudes" -Headers $cabecera -ContentType 'application/json' -Body $solicitud
+Invoke-RestMethod -Uri "$api/solicitudes/$($acuse.folio)" -Headers $cabecera
+```
+
+El folio confirma recepción, no una reserva ni una entrega. Este ejemplo no vincula donación, unidad y paciente; cada recorrido demuestra su propia operación. La cabecera es solo una simulación y los datos desaparecen al detener la API. No utilizar esta demostración con datos reales.
 
 ### Comprobaciones
 
@@ -41,6 +64,7 @@ Los workflows reutilizables se activan con pull requests hacia `develop`. Compil
 - [Arquitectura interna de la API](docs/arquitectura-api.md)
 - [Contratos iniciales con módulos hospitalarios y Almacén](docs/contratos-iniciales.md)
 - [Contrato OpenAPI de Banco de Sangre](docs/banco-sangre.openapi.yml)
+- [Recorridos de demostración de fase 2](docs/inventario-demo.openapi.yml)
 - [Contrato OpenAPI propuesto para Almacén](docs/almacen.openapi.yml)
 
 CQRS, consultas con MediatR, réplica de lectura y auditoría de código son requisitos. SOLID, Clean Code y las condiciones de seguridad se aplican a cada entrega. El contexto distingue los acuerdos técnicos de los puntos pendientes con otros módulos y del diseño de infraestructura.

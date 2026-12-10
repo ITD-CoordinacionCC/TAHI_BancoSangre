@@ -1,0 +1,153 @@
+openapi: 3.1.1
+info:
+  title: Recorridos de fase 2 de demostración
+  version: 0.1.0
+  description: >-
+    Uso local exclusivo de Development. Los datos son ficticios y se pierden
+    al detener la API. No representa el contrato de integración ni proporciona
+    autenticación, persistencia o autorización clínica.
+paths:
+  /api/demo/donadores:
+    post:
+      summary: Registrar o localizar donador ficticio (CU-02)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [referencia, nombre]
+              properties:
+                referencia: {type: string, minLength: 1, maxLength: 64}
+                nombre: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '201': {description: Donador creado; Location apunta a su historial.}
+        '200': {description: Donador existente; conserva su UID.}
+        '400': {description: Entrada inválida.}
+        '409': {description: La referencia ya está asociada a otro nombre.}
+        '429': {description: Límite de solicitudes excedido.}
+  /api/demo/donadores/{uid}/historial:
+    get:
+      summary: Consultar historial de un donador ficticio (CU-03)
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200': {description: Donador e historial, que puede estar vacío.}
+        '404': {description: Donador no encontrado.}
+        '429': {description: Límite de solicitudes excedido.}
+  /api/demo/inventario:
+    get:
+      summary: Consultar inventario ficticio (CU-15)
+      parameters:
+        - name: componente
+          in: query
+          schema: {type: string, minLength: 1, maxLength: 128}
+        - name: estado
+          in: query
+          schema:
+            type: string
+            enum: [disponible, reservada, bloqueada, pendienteLiberacion]
+      responses:
+        '200': {description: Unidades y conteos de los resultados filtrados.}
+        '400': {description: Filtro inválido.}
+        '429': {description: Límite de solicitudes excedido.}
+  /api/demo/solicitudes:
+    post:
+      summary: Registrar solicitud ficticia (CU-21)
+      description: La cabecera simula el módulo de origen y no proporciona autenticación real.
+      parameters:
+        - $ref: '#/components/parameters/ServicioSimulado'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uidSolicitudOrigen, uidPaciente, componente, cantidad, prioridad]
+              properties:
+                uidSolicitudOrigen: {type: string, format: uuid}
+                uidPaciente: {type: string, format: uuid}
+                componente: {type: string, minLength: 1, maxLength: 128}
+                cantidad: {type: integer, minimum: 1}
+                prioridad: {type: string, minLength: 1, maxLength: 128}
+                uidTriage: {type: [string, 'null'], format: uuid}
+      responses:
+        '201': {description: Solicitud recibida y folio creado.}
+        '200': {description: Reenvío idéntico; se devuelve el folio original.}
+        '400': {description: Entrada inválida.}
+        '401': {description: Cabecera de módulo simulado inválida o ausente.}
+        '409': {description: UID de origen usado con otros datos por el mismo módulo.}
+        '429': {description: Límite de solicitudes excedido.}
+  /api/demo/solicitudes/{folio}:
+    get:
+      summary: Consultar folio ficticio (CU-22)
+      parameters:
+        - $ref: '#/components/parameters/ServicioSimulado'
+        - name: folio
+          in: path
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '200': {description: Estado y cantidades de la solicitud.}
+        '400': {description: Folio inválido.}
+        '401': {description: Cabecera de módulo simulado inválida o ausente.}
+        '404': {description: Folio inexistente o perteneciente a otro módulo simulado.}
+        '429': {description: Límite de solicitudes excedido.}
+  /api/demo/inventario/ingresos:
+    post:
+      summary: Registrar ingreso pendiente de liberación (CU-11)
+      operationId: registrarIngresoDemo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uid, componente, ubicacion, caducidad]
+              properties:
+                uid:
+                  type: string
+                  format: uuid
+                componente:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                ubicacion:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                caducidad:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: Unidad ingresada con estado pendienteLiberacion; Location apunta a la consulta de inventario.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uid, componente, estado, ubicacion, caducidad]
+                properties:
+                  uid: {type: string, format: uuid}
+                  componente: {type: string}
+                  estado: {type: string, const: pendienteLiberacion}
+                  ubicacion: {type: string}
+                  caducidad: {type: string, format: date-time}
+        '400':
+          description: Entrada inválida o incompleta.
+        '409':
+          description: UID ya registrado; no se modifica la unidad existente.
+        '429':
+          description: Límite de solicitudes excedido.
+components:
+  parameters:
+    ServicioSimulado:
+      name: X-Servicio-Simulado
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: [urgencias, quirofano, piso-hospitalario]

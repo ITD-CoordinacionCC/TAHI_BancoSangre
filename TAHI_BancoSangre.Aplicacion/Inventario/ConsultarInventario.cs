@@ -26,8 +26,9 @@ public sealed class ConsultarInventarioHandler(IInventarioLectura inventario)
             "disponible" => EstadoUnidad.Disponible,
             "reservada" => EstadoUnidad.Reservada,
             "bloqueada" => EstadoUnidad.Bloqueada,
+            "pendienteliberacion" => EstadoUnidad.PendienteLiberacion,
             null => (EstadoUnidad?)null,
-            _ => throw new EntradaInvalida("estado", "Usa disponible, reservada o bloqueada.")
+            _ => throw new EntradaInvalida("estado", "Usa disponible, reservada, bloqueada o pendienteLiberacion.")
         };
 
         var unidades = inventario.Consultar(componente, estado);
