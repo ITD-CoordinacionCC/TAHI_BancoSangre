@@ -24,7 +24,7 @@ paths:
       tags:
         - "Inventario"
       summary: "CU-20 Consultar disponibilidad vigente"
-      description: "Consulta el conteo de un componente activo. Un código desconocido o inactivo devuelve 400. La consulta conserva las reservas existentes."
+      description: "Consulta el conteo de un componente activo, con filtros opcionales por grupo y Rh. Un código de componente desconocido o inactivo devuelve 400. La consulta conserva las reservas existentes."
       parameters:
         -
           name: "componente"
@@ -34,6 +34,18 @@ paths:
             type: "string"
             minLength: 1
             maxLength: 128
+        -
+          name: "grupo"
+          in: "query"
+          schema:
+            type: "string"
+            enum: ["O", "A", "B", "AB"]
+        -
+          name: "rh"
+          in: "query"
+          schema:
+            type: "string"
+            enum: ["POSITIVO", "NEGATIVO"]
       responses:
         "200":
           description: "Conteo vigente, que puede ser cero."
