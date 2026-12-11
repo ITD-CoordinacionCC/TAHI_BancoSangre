@@ -38,6 +38,7 @@ BEGIN CATCH
 END CATCH;
 '@
     EjecutarEnSql $basePrueba (Get-Content database/checks/Verify-Suministro.sql -Raw)
+    EjecutarEnSql $basePrueba (Get-Content database/checks/Verify-ControlOperativo.sql -Raw)
     EjecutarEnSql $basePrueba @'
 DECLARE @id uniqueidentifier='40000000-0000-4000-8000-000000000001',
     @area uniqueidentifier='40000000-0000-4000-8000-000000000002',

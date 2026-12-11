@@ -91,6 +91,16 @@ public sealed class EnvioRequisicionHttpTests
             new EnvioRequisicionHttp(http).EnviarAsync(Encoding.UTF8.GetBytes(Json), cancelar.Token));
     }
 
+    [Fact]
+    public async Task Cu42_RequisicionDeOtraAreaSeRechazaAntesDelHttp()
+    {
+        using var http = Cliente(_ => throw new InvalidOperationException("Se intentó enviar una requisición de otra área."));
+        var peticion = Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new { areaSolicitanteId = Guid.NewGuid() }));
+        var resultado = await new EnvioRequisicionHttp(http, Guid.NewGuid())
+            .EnviarAsync(peticion, default);
+        Assert.Equal(EstadoEnvioRequisicion.RequiereRevision, resultado.Estado);
+    }
+
     private static HttpClient Cliente(Func<HttpRequestMessage, Task<HttpResponseMessage>> enviar) =>
         new(new Manejador(enviar)) { BaseAddress = new Uri("http://localhost:1234") };
 

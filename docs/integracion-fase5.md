@@ -23,7 +23,7 @@ Usa un token de acceso por servicio en `Authorization: Bearer …`. La API ident
 | Permiso | Operaciones bajo `/api/v1` |
 | --- | --- |
 | `banco-sangre.lectura` | Consultar disponibilidad, un folio propio y una entrega propia. |
-| `banco-sangre.solicitudes` | Crear solicitudes y adicionales sobre un folio propio. |
+| `banco-sangre.solicitudes` | Crear solicitudes y adicionales, modificar un folio propio y cancelar su saldo. La edición y cancelación requieren `020` y `021`. |
 | `banco-sangre.recepciones` | Confirmar una entrega propia mediante `POST /entregas/{folioEntrega}/recepciones`. |
 | `banco-sangre.destinos` | Reportar transfusión de una unidad de una entrega propia. |
 | `banco-sangre.devoluciones` | Solicitar devolución de una unidad de una entrega propia. |
@@ -41,9 +41,9 @@ La migración `018_BorradoresAlmacen.sql` y el caso de uso de borradores permite
 
 La consulta preparada toma como referencia el controlador publicado de Almacén en `develop`, `GET /api/inventario` con `unidad`, `almacen` y `clave`. Se debe confirmar que esa versión y los valores de configuración correspondan al entorno compartido. Una lista sin filas se informa como sin coincidencias, no como cero. La ruta externa, URL, identidad, permisos, área y claves habilitadas siguen pendientes de confirmación; no se debe utilizar esta implementación como integración hospitalaria operativa hasta acordarlos y probarlos.
 
-El borrador tiene una ruta local de demostración cuando SQL está habilitado. La consulta externa y la confirmación todavía no están conectadas a rutas públicas ni a credenciales reales. La prueba con SQL temporal usa el adaptador HTTP con respuestas simuladas: comprueba que una falla seguida de un reintento conserva la petición y registra el acuse sin duplicar el envío después de confirmarlo. No verifica el servidor real de Almacén.
+El borrador está disponible con SQL en desarrollo. La consulta externa y la confirmación se habilitan solo en la API de desarrollo local con `Almacen__Habilitado=true`, `Almacen__Url` con el origen HTTPS, `Almacen__Unidad`, `Almacen__Nombre` para el almacén, `Almacen__AreaSolicitanteUid` y `Almacen__Token` con el token de servicio vigente. El servidor valida el área antes del envío. Guarda el token como secreto local y renuévalo según el proveedor de Almacén.
 
-Para continuar CU-39 y CU-42 hay que acordar los valores de `unidad` y `almacen`, las claves y el área habilitadas, la URL, el mecanismo de autenticación, los permisos y el contrato desplegado; después conectar los casos de uso con autorización para el personal, aplicar las migraciones necesarias en el entorno elegido y realizar la prueba conjunta. La migración 018 no se aplica automáticamente a una base ya existente.
+La prueba SQL temporal usa respuestas HTTP simuladas para verificar el reintento y la persistencia del acuse. La prueba conjunta requiere confirmar ruta, claves, áreas, permisos y credenciales con Almacén y verificar su acuse sobre un ambiente compartido. La exposición a usuarios requiere autenticación y autorización de personal.
 
 ## Demostración de urgencias y devoluciones
 

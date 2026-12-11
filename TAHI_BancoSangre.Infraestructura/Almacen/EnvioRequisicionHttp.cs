@@ -5,12 +5,14 @@ using TAHI_BancoSangre.Aplicacion.Almacen;
 
 namespace TAHI_BancoSangre.Infraestructura.Almacen;
 
-public sealed class EnvioRequisicionHttp(HttpClient cliente) : IEnvioRequisicionAlmacen
+public sealed class EnvioRequisicionHttp(HttpClient cliente, Guid? areaAutorizada = null) : IEnvioRequisicionAlmacen
 {
     public async Task<ResultadoEnvioRequisicion> EnviarAsync(byte[] peticionGuardada, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(peticionGuardada);
         if (peticionGuardada.Length == 0) throw new ArgumentException("La petición guardada está vacía.", nameof(peticionGuardada));
+        if (areaAutorizada is Guid area && !PerteneceAlArea(peticionGuardada, area))
+            return new(EstadoEnvioRequisicion.RequiereRevision);
 
         using var solicitud = new HttpRequestMessage(HttpMethod.Post, "/api/solicitudes-insumos");
         solicitud.Content = new ByteArrayContent(peticionGuardada);
@@ -51,6 +53,22 @@ public sealed class EnvioRequisicionHttp(HttpClient cliente) : IEnvioRequisicion
         catch (HttpRequestException)
         {
             return new(EstadoEnvioRequisicion.PendienteConfirmacion);
+        }
+    }
+
+    private static bool PerteneceAlArea(byte[] peticion, Guid area)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(peticion);
+            return json.RootElement.ValueKind == JsonValueKind.Object
+                && json.RootElement.TryGetProperty("areaSolicitanteId", out var propiedad)
+                && propiedad.ValueKind == JsonValueKind.String
+                && propiedad.TryGetGuid(out var uid) && uid == area;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 }

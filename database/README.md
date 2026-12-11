@@ -2,7 +2,7 @@
 
 ## Preparar la base de desarrollo
 
-Los scripts se aplican en orden numérico. Ejecuta `001_Create_BancoSangreDb.sql` al crear una base de desarrollo. Para una base que ya tiene el esquema inicial, ejecuta las migraciones pendientes hasta `019` en orden numérico. Si ya aplicaste hasta `018`, aplica `019_UrgenciasDevolucionesDemo.sql`. Con `sqlcmd`, usa `-b` para detener el proceso al primer error.
+Los scripts se aplican en orden numérico. Ejecuta `001_Create_BancoSangreDb.sql` al crear una base de desarrollo. Para una base que ya tiene el esquema inicial, aplica las migraciones pendientes hasta `021`. Si ya aplicaste hasta `019`, aplica `020_ControlOperativo.sql` y `021_RefrigeracionYSolicitudes.sql`. Con `sqlcmd`, usa `-b` para detener el proceso al primer error.
 
 Para Docker, configura `MSSQL_SA_PASSWORD` en una copia local de `.env.example` fuera del repositorio. Desde esta carpeta, inicia SQL Server y aplica los scripts. El paso `schema` corresponde a una base nueva.
 
@@ -26,6 +26,23 @@ Configura estos valores con secretos de usuario o variables de entorno locales. 
 El flujo se habilita en `Development` y conserva la restricción al equipo local y el límite de solicitudes de `/api/demo`. Las rutas nuevas de laboratorio, procesamiento y seguimiento requieren `X-Servicio-Simulado: banco-sangre`. El alta de hemovigilancia usa la misma cabecera con el módulo solicitante. La cabecera sirve para la demostración. La integración requiere autenticación del personal y de los servicios, autorización por identidad y configuración de la réplica.
 
 ## Rutas respaldadas por SQL Server
+
+Las operaciones siguientes requieren las migraciones `020` y `021`. En desarrollo se usan desde `/api/demo` con el actor simulado `banco-sangre`, salvo la edición y cancelación, que usan el módulo dueño del folio. Las rutas `/api/v1` de edición y cancelación usan el permiso `banco-sangre.solicitudes`.
+
+| Caso | Operación |
+| --- | --- |
+| CU-12 | `POST /inventario/unidades/{uid}/traslados` con `origenUid`, `destinoUid`, `operacionUid` y `motivo`. El destino debe acreditar conservación vigente. |
+| CU-13 | `POST /refrigeracion/equipos/{uid}/lecturas` con `eventoUid`, `medidaUtc`, `celsius` y `origen`; `GET /refrigeracion/equipos/{uid}/temperatura` consulta la última lectura. La vigencia inicial es de 15 minutos y puede configurarse por equipo. Los límites salen de las políticas vigentes de las unidades en esa ubicación. |
+| CU-14 | `POST /inventario/incidencias-conservacion/{uid}/unidades/{unidad}/resolucion` con `operacionUid`, `disposicion` y `evidencia`. Admite `MANTENER_BLOQUEO`, `LEVANTAR_BLOQUEO` y `BAJA`. |
+| CU-16 | `GET /inventario/alertas-caducidad?horas=24` separa unidades vencidas y próximas a vencer. |
+| CU-17 | `POST /inventario/unidades/{uid}/baja` con `operacionUid`, `motivo` y `destino`. Una reserva vigente devuelve conflicto con su folio. |
+| CU-18 | `POST /inventario/ubicaciones/{uid}/conciliaciones` con `operacionUid`, `unidadesObservadas` y `motivo`. Registra faltantes y sobrantes. Los movimientos y bajas derivados se autorizan y registran por sus propias operaciones. |
+| CU-19 | `GET /inventario/unidades/{uid}/trazabilidad` devuelve el vínculo con la donación, los movimientos y los destinos registrados por entrega. |
+| CU-23 | `PATCH /solicitudes/{folio}` modifica cantidad y prioridad. `POST /solicitudes/{folio}/cancelacion` cancela el saldo. En integración ambos usan `idOperacionOrigen`; en demo la edición usa `operacionUid` y la cancelación conserva `uidCancelacionOrigen`. |
+| CU-24 | `POST /solicitudes/{folio}/revision` con `operacionUid`, `decision`, `prioridad`, `motivo` y `triageUid` opcional. Admite `ACEPTAR`, `PEDIR_CORRECCION` y `RECHAZAR`. |
+| CU-35 | `GET /refrigeracion/equipos/{uid}` consulta estado operativo, respaldo y mantenimientos registrados. |
+| CU-36 | `POST /inventario/incidencias-conservacion/{uid}/confirmacion-respaldo` con `operacionUid`, `resultado`, `equipoRecuperado` y `evidencia`. El operador verifica el equipo en sitio y registra el resultado; las unidades conservan su evaluación pendiente. |
+| CU-39 y CU-42 | Con la integración saliente habilitada, `GET /almacen/insumos/{clave}` consulta existencias y `POST /almacen/borradores/{uid}/confirmacion` confirma la requisición y obtiene el acuse. Consulta las variables en la [guía de integración](../docs/integracion-fase5.md). |
 
 | Caso | Ruta |
 | --- | --- |

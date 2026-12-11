@@ -26,7 +26,8 @@ public static class AplicacionWeb
     [
         typeof(RecibirSolicitudHandler), typeof(RecibirAdicionalHandler), typeof(ConsultarSolicitudHandler),
         typeof(ConsultarEntregasSolicitudHandler), typeof(SuministroHandler), typeof(ConfirmarRecepcionPorEntregaHandler),
-        typeof(ReportarTransfusionHandler), typeof(SolicitarDevolucionHandler), typeof(ReportarEventoAdversoHandler)
+        typeof(ReportarTransfusionHandler), typeof(SolicitarDevolucionHandler), typeof(ReportarEventoAdversoHandler),
+        typeof(ModificarSolicitudHandler), typeof(CancelarSolicitudHandler)
     ];
 
     private static readonly HashSet<Type> CasosConSql =
@@ -41,7 +42,12 @@ public static class AplicacionWeb
         typeof(RegistrarIncidenciaConservacionHandler), typeof(RegistrarObservacionContingenciaHandler),
         typeof(ConsultarIncidenciaConservacionHandler), typeof(ConsultarDemandaHandler),
         typeof(ConfirmarRecepcionHandler), typeof(ConfirmarRecepcionPorEntregaHandler),
-        typeof(GuardarBorradorRequisicionHandler), typeof(ConfirmarRequisicionHandler)
+        typeof(GuardarBorradorRequisicionHandler), typeof(ConfirmarRequisicionHandler), typeof(ConsultarInsumoHandler),
+        typeof(TrasladarUnidadHandler), typeof(DarBajaUnidadHandler), typeof(ConciliarInventarioHandler),
+        typeof(ConsultarAlertasCaducidadHandler), typeof(ConsultarTrazabilidadUnidadHandler),
+        typeof(RegistrarLecturaTemperaturaHandler), typeof(ConsultarTemperaturaHandler), typeof(ConsultarEquipoRefrigeracionHandler),
+        typeof(ResolverIncidenciaConservacionHandler), typeof(ConfirmarRespaldoRefrigeracionHandler),
+        typeof(ModificarSolicitudHandler), typeof(RevisarSolicitudHandler)
     ];
 
     public static WebApplication Crear(WebApplicationOptions opciones)
@@ -51,6 +57,7 @@ public static class AplicacionWeb
         var primaria = builder.Configuration.GetConnectionString("BancoSangre");
         var sqlHabilitado = desarrollo && !string.IsNullOrWhiteSpace(primaria);
         var operacionesClinicasDemo = sqlHabilitado && builder.Configuration.GetValue<bool>("Demostracion:OperacionesClinicas");
+        var almacenHabilitado = sqlHabilitado && builder.Configuration.GetValue<bool>("Almacen:Habilitado");
         var integracion = builder.Configuration.GetValue<bool>("Integracion:Habilitada")
             ? new SeguridadServicios(builder.Configuration.GetSection("Integracion"))
             : null;
@@ -64,8 +71,8 @@ public static class AplicacionWeb
         builder.Services.AddMediatR(options =>
         {
             options.RegisterServicesFromAssemblyContaining<ConsultarEstadoHandler>();
-            // La confirmación saliente se habilitará solo cuando se acuerden URL, identidad y permisos de Almacén.
-            options.TypeEvaluator = tipo => tipo != typeof(ConfirmarRequisicionHandler)
+            options.TypeEvaluator = tipo => (almacenHabilitado ||
+                    (tipo != typeof(ConfirmarRequisicionHandler) && tipo != typeof(ConsultarInsumoHandler)))
                 && (operacionesClinicasDemo || (tipo != typeof(LiberacionAnticipadaDemoHandler) && tipo != typeof(ResolverDevolucionDemoHandler)))
                 && (desarrollo
                 ? sqlHabilitado || !CasosConSql.Contains(tipo)
@@ -106,7 +113,10 @@ public static class AplicacionWeb
                 builder.Services.AddScoped(_ => new InventarioSqlServer(primaria!, operador));
                 builder.Services.AddScoped<IInventarioLectura>(sp => sp.GetRequiredService<InventarioSqlServer>());
                 builder.Services.AddScoped<IIngresoUnidadPersistente>(sp => sp.GetRequiredService<InventarioSqlServer>());
-                builder.Services.AddScoped<ICancelacionSolicitud>(sp => sp.GetRequiredService<SuministroSqlServer>());
+                builder.Services.AddScoped<IControlInventario>(sp => sp.GetRequiredService<ControlOperativoSqlServer>());
+                builder.Services.AddScoped<IControlRefrigeracion>(sp => sp.GetRequiredService<ControlOperativoSqlServer>());
+                if (almacenHabilitado)
+                    ConfiguracionAlmacen.Registrar(builder);
                 builder.Services.AddScoped<IColaSolicitudes>(_ => new ColaSolicitudesSqlServer(primaria!));
                 builder.Services.AddScoped<IConsumoModulos>(_ => new ConsumoModulosSqlServer(primaria!));
                 builder.Services.AddScoped<IEstadisticasDonadores>(
@@ -138,6 +148,9 @@ public static class AplicacionWeb
                     : throw new InvalidOperationException("No hay actor de servicio disponible.");
             }
             builder.Services.AddScoped(sp => new SuministroSqlServer(primaria!, Actor(sp), sp.GetRequiredService<TimeProvider>()));
+            builder.Services.AddScoped(sp => new ControlOperativoSqlServer(primaria!, Actor(sp)));
+            builder.Services.AddScoped<ICambiosSolicitud>(sp => sp.GetRequiredService<ControlOperativoSqlServer>());
+            builder.Services.AddScoped<ICancelacionSolicitud>(sp => sp.GetRequiredService<SuministroSqlServer>());
             builder.Services.AddScoped<ISolicitudes>(sp => sp.GetRequiredService<SuministroSqlServer>());
             builder.Services.AddScoped<ISuministro>(sp => sp.GetRequiredService<SuministroSqlServer>());
             builder.Services.AddScoped(sp => new RecepcionesEntregaSqlServer(primaria!, Actor(sp)));
@@ -178,7 +191,7 @@ public static class AplicacionWeb
 
         if (desarrollo && (integracion is null || builder.Configuration.GetValue<bool>("Integracion:PermitirDemoLocal")))
         {
-            app.MapearCasosDemostracion(sqlHabilitado, operacionesClinicasDemo);
+            app.MapearCasosDemostracion(sqlHabilitado, operacionesClinicasDemo, almacenHabilitado);
         }
 
         if (integracion is not null)

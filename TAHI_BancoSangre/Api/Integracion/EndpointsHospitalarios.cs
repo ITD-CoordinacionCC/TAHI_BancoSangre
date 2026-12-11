@@ -67,6 +67,17 @@ internal static class EndpointsHospitalarios
             Acuse(await sender.Send(new RecibirAdicional(Modulo(ctx), folio, datos), token)))
             .RequireAuthorization(SeguridadServicios.Solicitar);
 
+        rutas.MapPatch("/solicitudes/{folio}", async (
+            string folio, DatosModificacion datos, HttpContext ctx, ISender sender, CancellationToken token) =>
+            Results.Ok(await sender.Send(new ModificarSolicitud(Modulo(ctx), folio, datos.IdOperacionOrigen,
+                datos.Cantidad, datos.Prioridad, datos.Motivo), token)))
+            .RequireAuthorization(SeguridadServicios.Solicitar);
+
+        rutas.MapPost("/solicitudes/{folio}/cancelacion", async (
+            string folio, DatosCancelacion datos, HttpContext ctx, ISender sender, CancellationToken token) =>
+            Results.Ok(await sender.Send(new CancelarSolicitud(Modulo(ctx), folio, datos.IdOperacionOrigen, datos.Motivo), token)))
+            .RequireAuthorization(SeguridadServicios.Solicitar);
+
         rutas.MapGet("/solicitudes/{folio}", async (string folio, HttpContext ctx, ISender sender, CancellationToken token) =>
             await sender.Send(new ConsultarSolicitud(Modulo(ctx), folio), token) is { } estado
                 ? Results.Ok(estado) : Problema(404))
@@ -147,6 +158,8 @@ internal static class EndpointsHospitalarios
     }
 
     private sealed record DatosRecepcion(Guid IdOperacionOrigen, Guid[]? UnidadesRecibidas, string? Observacion);
+    private sealed record DatosModificacion(Guid IdOperacionOrigen, int Cantidad, string? Prioridad, string? Motivo);
+    private sealed record DatosCancelacion(Guid IdOperacionOrigen, string? Motivo);
     private sealed record DatosDestino(Guid IdOperacionOrigen, string? Destino, DateTimeOffset? InformadoEn);
     private sealed record DatosDevolucion(Guid IdOperacionOrigen, string? Motivo);
     private sealed record DatosEvento(Guid IdOperacionOrigen, string? Descripcion, string? FolioEntrega,

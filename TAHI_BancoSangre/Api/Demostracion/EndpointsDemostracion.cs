@@ -15,7 +15,8 @@ internal static partial class EndpointsDemostracion
     private const string RutaBase = "/api/demo";
     internal const string PoliticaLimite = "demostracion";
 
-    public static void MapearCasosDemostracion(this WebApplication app, bool sqlHabilitado, bool operacionesClinicasDemo)
+    public static void MapearCasosDemostracion(this WebApplication app, bool sqlHabilitado, bool operacionesClinicasDemo,
+        bool almacenHabilitado)
     {
         app.UseWhen(context => context.Request.Path.StartsWithSegments(RutaBase), branch =>
             branch.Use(next => context =>
@@ -85,6 +86,7 @@ internal static partial class EndpointsDemostracion
                 return Results.Ok(new { BorradorId = guardado, Estado = "borrador" });
             });
             MapearCancelacion(demo);
+            MapearControlOperativo(demo, almacenHabilitado);
             MapearDevoluciones(demo);
             if (operacionesClinicasDemo) MapearOperacionesClinicasDemo(demo);
             MapearRecepciones(demo);

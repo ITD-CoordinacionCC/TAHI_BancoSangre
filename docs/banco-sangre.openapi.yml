@@ -209,6 +209,109 @@ paths:
           "$ref": "#/components/responses/Limite"
         "503":
           "$ref": "#/components/responses/Indisponible"
+    patch:
+      operationId: "modificarSolicitud"
+      tags: ["Solicitudes"]
+      summary: "CU-23 Modificar cantidad y prioridad"
+      description: "Una reducción respeta las unidades entregadas o reservadas. Una solicitud que requería corrección vuelve a revisión. Requiere el permiso banco-sangre.solicitudes y pertenecer al módulo autenticado."
+      parameters:
+        - name: "folio"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            pattern: "^[Ss][Oo][Ll]-[0-9a-fA-F]{32}$"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: [idOperacionOrigen, motivo, cantidad, prioridad]
+              properties:
+                idOperacionOrigen:
+                  type: "string"
+                  format: "uuid"
+                motivo:
+                  type: "string"
+                  minLength: 1
+                  maxLength: 500
+                cantidad:
+                  type: "integer"
+                  minimum: 1
+                prioridad:
+                  type: "string"
+                  enum: ["NORMAL", "URGENTE"]
+      responses:
+        "200":
+          description: "Estado actualizado y cantidades conservadas."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/EstadoSolicitud"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/solicitudes/{folio}/cancelacion":
+    post:
+      operationId: "cancelarSolicitud"
+      tags: ["Solicitudes"]
+      summary: "CU-23 Cancelar el saldo de una solicitud"
+      description: "Conserva las entregas previas y libera las reservas abiertas. Requiere el permiso banco-sangre.solicitudes y pertenecer al módulo autenticado."
+      parameters:
+        - name: "folio"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            pattern: "^[Ss][Oo][Ll]-[0-9a-fA-F]{32}$"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: [idOperacionOrigen, motivo]
+              properties:
+                idOperacionOrigen:
+                  type: "string"
+                  format: "uuid"
+                motivo:
+                  type: "string"
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        "200":
+          description: "Estado actualizado y cantidades conservadas."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/EstadoSolicitud"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
   "/api/v1/entregas/{folioEntrega}":
     get:
       operationId: "consultarEntrega"

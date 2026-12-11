@@ -254,7 +254,7 @@ public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProv
         _ => new ConflictoSuministro(error.Message)
     };
 
-    private static string Modulo(string modulo) => modulo switch
+    internal static string Modulo(string modulo) => modulo switch
     {
         "urgencias" => "URGENCIAS", "quirofano" => "QUIROFANO", "piso-hospitalario" => "PISO_HOSPITALARIO",
         _ => throw new EntradaInvalida("modulo", "El módulo no está habilitado.")
