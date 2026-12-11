@@ -23,6 +23,12 @@ Cada entrada de servicio usa un cliente y UID propios. El nombre de la sección 
 
 Usa un token de acceso por servicio en `Authorization: Bearer …`. La API exige un `rol` de valor `SERVICIO` y valores inequívocos para `sub`, `client_id` y `modulo`. El registro local determina el módulo interno, el actor y los permisos. Los headers de demostración y los claims de `scope` no otorgan acceso en `/api/v1`. El límite es de 60 peticiones por minuto por servicio reconocido y por dirección para peticiones sin identidad reconocida.
 
+## Swagger UI para pruebas
+
+Configura `Documentacion__Habilitada=true` junto a `Integracion__Habilitada=true` y reinicia la API. Abre `/swagger` en la URL de Banco de Sangre. Swagger carga el [OpenAPI del repositorio](banco-sangre.openapi.yml) desde la misma API. Por omisión, la interfaz y el documento que sirve la API están deshabilitados.
+
+Obtén un token de acceso de SEG mediante `client_credentials`. En **Authorize**, pega solo el token y elige **Try it out** en la operación que quieras probar con datos ficticios. Se aplican los mismos permisos y controles de acceso de `/api/v1`.
+
 ## Operaciones habilitadas
 
 | Permiso | Operaciones bajo `/api/v1` |
