@@ -1,10 +1,13 @@
+using System.Net;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 
 namespace TAHI_BancoSangre.Api.Integracion;
 
-internal sealed record ServicioHospitalario(string Modulo, Guid ActorUid);
+internal sealed record ServicioHospitalario(string Modulo, string ModuloSeg, Guid ActorUid, IReadOnlySet<string> Permisos);
 
 internal sealed class SeguridadServicios
 {
@@ -17,92 +20,123 @@ internal sealed class SeguridadServicios
     internal const string Esquema = "ServicioHospitalario";
     internal const string Limite = "integracion-hospitalaria";
 
-    private readonly Dictionary<string, ServicioHospitalario> servicios;
+    private static readonly string[] PermisosValidos =
+        [Leer, Solicitar, Recibir, ReportarDestino, SolicitarDevolucion, ReportarEvento];
 
-    internal SeguridadServicios(IConfigurationSection configuracion)
+    private readonly Dictionary<string, ServicioHospitalario> servicios = new(StringComparer.Ordinal);
+    private readonly PerfilSeg seguridad;
+
+    internal SeguridadServicios(IConfiguration configuracion, bool desarrollo)
     {
-        Autoridad = configuracion["Autoridad"] ?? "";
-        Emisor = configuracion["Emisor"] ?? "";
-        Audiencia = configuracion["Audiencia"] ?? "";
-        if (!Https(Autoridad) || !Https(Emisor) || string.IsNullOrWhiteSpace(Audiencia))
-            throw new InvalidOperationException("Configura autoridad y emisor HTTPS y una audiencia de Integracion.");
-
-        servicios = new Dictionary<string, ServicioHospitalario>(StringComparer.Ordinal);
+        seguridad = new PerfilSeg(configuracion.GetSection("Seguridad"), desarrollo);
         var actores = new HashSet<Guid>();
-        foreach (var servicio in configuracion.GetSection("Servicios").GetChildren())
+        foreach (var servicio in configuracion.GetSection("Integracion:Servicios").GetChildren())
         {
-            var sujeto = servicio["Sujeto"];
-            if (servicio.Key is not ("urgencias" or "quirofano" or "piso-hospitalario")
-                || string.IsNullOrWhiteSpace(sujeto)
+            var cliente = servicio["ClientId"];
+            var modulo = servicio["Modulo"];
+            var moduloSeg = servicio["ModuloSeg"];
+            var permisos = servicio.GetSection("Permisos").Get<string[]>() ?? [];
+            if (modulo is not ("urgencias" or "quirofano" or "piso-hospitalario")
+                || string.IsNullOrWhiteSpace(cliente) || string.IsNullOrWhiteSpace(moduloSeg)
                 || !Guid.TryParse(servicio["ActorUid"], out var actor) || actor == Guid.Empty
+                || permisos.Any(permiso => !PermisosValidos.Contains(permiso, StringComparer.Ordinal))
                 || !actores.Add(actor)
-                || !servicios.TryAdd(sujeto, new ServicioHospitalario(servicio.Key, actor)))
+                || !servicios.TryAdd(cliente, new(modulo, moduloSeg, actor, permisos.ToHashSet(StringComparer.Ordinal))))
             {
-                throw new InvalidOperationException("Configura un sujeto y un actor distintos por módulo hospitalario.");
+                throw new InvalidOperationException("Configura cliente, módulo, módulo de SEG, actor y permisos válidos para cada servicio.");
             }
         }
         if (servicios.Count == 0)
             throw new InvalidOperationException("Configura al menos un servicio hospitalario en Integracion.");
     }
 
-    private string Autoridad { get; }
-    private string Emisor { get; }
-    private string Audiencia { get; }
-
     internal ServicioHospitalario? Obtener(ClaimsPrincipal principal)
     {
-        if (principal.Identity?.IsAuthenticated != true)
+        if (principal.Identity?.IsAuthenticated != true ||
+            !string.Equals(ClaimUnico(principal, "rol"), "SERVICIO", StringComparison.Ordinal))
             return null;
-        var sujetos = principal.FindAll("sub").Take(2).ToArray();
-        return sujetos.Length == 1 && servicios.TryGetValue(sujetos[0].Value, out var servicio) ? servicio : null;
+
+        var cliente = ClaimUnico(principal, "client_id");
+        return cliente is not null && string.Equals(cliente, ClaimUnico(principal, "sub"), StringComparison.Ordinal)
+            && servicios.TryGetValue(cliente, out var servicio)
+            && string.Equals(servicio.ModuloSeg, ClaimUnico(principal, "modulo"), StringComparison.Ordinal)
+            ? servicio : null;
     }
 
     internal bool Autoriza(HttpContext contexto, ClaimsPrincipal principal, string permiso) =>
-        contexto.Request.IsHttps && Obtener(principal) is not null
-        && principal.FindAll("scope").SelectMany(claim => claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            .Contains(permiso, StringComparer.Ordinal);
+        TransporteAutorizado(contexto) && Obtener(principal)?.Permisos.Contains(permiso) == true;
 
     internal void Registrar(IServiceCollection dependencias)
     {
         dependencias.AddSingleton(this);
         dependencias.AddHttpContextAccessor();
-        dependencias.AddAuthentication().AddJwtBearer(Esquema, opciones =>
+        dependencias.AddAuthentication(Esquema).AddJwtBearer(Esquema, opciones =>
         {
-            opciones.Authority = Autoridad;
-            opciones.RequireHttpsMetadata = true;
+            opciones.Authority = seguridad.Url.AbsoluteUri.TrimEnd('/');
+            opciones.MetadataAddress = seguridad.Metadatos.AbsoluteUri;
+            opciones.RequireHttpsMetadata = !seguridad.PermitirHttp;
             opciones.MapInboundClaims = false;
             opciones.IncludeErrorDetails = false;
+            opciones.SaveToken = false;
+            opciones.BackchannelHttpHandler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false };
             opciones.TokenValidationParameters = new TokenValidationParameters
             {
                 ValidateIssuer = true,
-                ValidIssuer = Emisor,
+                ValidIssuer = seguridad.Emisor,
                 ValidateAudience = true,
-                ValidAudience = Audiencia,
+                ValidAudience = seguridad.Audiencia,
+                IgnoreTrailingSlashWhenValidatingAudience = false,
                 ValidateIssuerSigningKey = true,
                 RequireSignedTokens = true,
                 RequireExpirationTime = true,
                 ValidateLifetime = true,
-                ValidTypes = ["at+jwt", "application/at+jwt"],
+                ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+                ValidTypes = ["JWT"],
+                RoleClaimType = "rol",
                 ClockSkew = TimeSpan.FromSeconds(30)
             };
             opciones.Events = new JwtBearerEvents
             {
                 OnTokenValidated = contexto =>
                 {
-                    if (!string.Equals(contexto.SecurityToken.Issuer, Emisor, StringComparison.Ordinal))
+                    if (!string.Equals(contexto.SecurityToken.Issuer, seguridad.Emisor, StringComparison.Ordinal))
                         contexto.Fail("Emisor no autorizado.");
                     return Task.CompletedTask;
                 }
             };
         });
+        // JwtBearer configura el cliente HTTP. Este gestor valida el emisor antes de descargar las claves.
+        dependencias.PostConfigure<JwtBearerOptions>(Esquema, opciones =>
+        {
+            if (opciones.Backchannel is null) return;
+            var transporte = new HttpDocumentRetriever(opciones.Backchannel) { RequireHttps = !seguridad.PermitirHttp };
+            opciones.ConfigurationManager = new ConfigurationManager<OpenIdConnectConfiguration>(
+                seguridad.Metadatos.AbsoluteUri, new MetadatosSeg(seguridad), transporte)
+            {
+                AutomaticRefreshInterval = opciones.AutomaticRefreshInterval,
+                RefreshInterval = opciones.RefreshInterval
+            };
+        });
+
         var autorizacion = dependencias.AddAuthorizationBuilder();
-        foreach (var permiso in new[] { Leer, Solicitar, Recibir, ReportarDestino, SolicitarDevolucion, ReportarEvento })
+        foreach (var permiso in PermisosValidos)
             autorizacion.AddPolicy(permiso, politica => politica.AddAuthenticationSchemes(Esquema)
                 .RequireAuthenticatedUser().RequireAssertion(ctx =>
                     ctx.Resource is HttpContext http && Autoriza(http, ctx.User, permiso)));
     }
 
-    private static bool Https(string valor) =>
-        Uri.TryCreate(valor, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
-        && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0;
+    private bool TransporteAutorizado(HttpContext contexto)
+    {
+        if (contexto.Request.IsHttps) return true;
+        var ip = contexto.Connection.RemoteIpAddress;
+        var direccion = ip?.IsIPv4MappedToIPv6 == true ? ip.MapToIPv4() : ip;
+        return seguridad.PermitirHttp && direccion is not null && IPAddress.IsLoopback(direccion)
+            && Uri.TryCreate($"http://{contexto.Request.Host}", UriKind.Absolute, out var host) && host.IsLoopback;
+    }
+
+    private static string? ClaimUnico(ClaimsPrincipal principal, string nombre)
+    {
+        var valores = principal.FindAll(nombre).Take(2).ToArray();
+        return valores.Length == 1 && !string.IsNullOrWhiteSpace(valores[0].Value) ? valores[0].Value : null;
+    }
 }

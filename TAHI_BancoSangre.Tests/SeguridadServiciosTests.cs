@@ -23,8 +23,9 @@ namespace TAHI_BancoSangre.Tests;
 
 public sealed class SeguridadServiciosTests
 {
-    private const string Emisor = "https://identidad.example.test";
-    private const string Audiencia = "banco-sangre";
+    private const string Url = "https://identidad.example.test";
+    private const string Emisor = "hospital-seguridad";
+    private const string Audiencia = "hospital-api";
     private static readonly Guid Entrega = Guid.Parse("4bc71900-f16a-4c29-9b1d-68a7d310cc67");
     private static readonly Guid Acuse = Guid.Parse("4bc71900-f16a-4c29-9b1d-68a7d310cc68");
 
@@ -37,11 +38,12 @@ public sealed class SeguridadServiciosTests
             Args =
             [
                 "--Integracion:Habilitada=true",
-                "--Integracion:Autoridad=" + Emisor,
-                "--Integracion:Emisor=" + Emisor,
-                "--Integracion:Audiencia=" + Audiencia,
-                "--Integracion:Servicios:urgencias:Sujeto=cliente-urgencias",
+                "--Seguridad:Url=" + Url,
+                "--Integracion:Servicios:urgencias:ClientId=cliente-urgencias",
+                "--Integracion:Servicios:urgencias:Modulo=urgencias",
+                "--Integracion:Servicios:urgencias:ModuloSeg=URG",
                 "--Integracion:Servicios:urgencias:ActorUid=" + Acuse,
+                "--Integracion:Servicios:urgencias:Permisos:0=" + SeguridadServicios.Recibir,
                 "--ConnectionStrings:BancoSangre=Server=example.invalid;Database=BancoSangreDb;Integrated Security=true"
             ]
         });
@@ -58,8 +60,14 @@ public sealed class SeguridadServiciosTests
     [InlineData("audiencia-ajena", HttpStatusCode.Unauthorized)]
     [InlineData("emisor-ajeno", HttpStatusCode.Unauthorized)]
     [InlineData("expirado", HttpStatusCode.Unauthorized)]
-    [InlineData("id-token", HttpStatusCode.Unauthorized)]
+    [InlineData("aun-no-vigente", HttpStatusCode.Unauthorized)]
+    [InlineData("tipo-ajeno", HttpStatusCode.Unauthorized)]
+    [InlineData("algoritmo-ajeno", HttpStatusCode.Unauthorized)]
     [InlineData("sujeto-ajeno", HttpStatusCode.Forbidden)]
+    [InlineData("cliente-distinto", HttpStatusCode.Forbidden)]
+    [InlineData("cliente-duplicado", HttpStatusCode.Forbidden)]
+    [InlineData("modulo-ajeno", HttpStatusCode.Forbidden)]
+    [InlineData("personal", HttpStatusCode.Forbidden)]
     [InlineData("solo-lectura", HttpStatusCode.Forbidden)]
     [InlineData("http", HttpStatusCode.Forbidden)]
     public async Task ProtegeLaRecepcionAntesDeInvocarElCasoDeUso(string escenario, HttpStatusCode esperado)
@@ -67,7 +75,8 @@ public sealed class SeguridadServiciosTests
         using var clave = RSA.Create(2048);
         using var ajena = RSA.Create(2048);
         var registro = new RecepcionEspia();
-        await using var app = await CrearApi(clave, registro);
+        await using var app = await CrearApi(clave, registro,
+            permiso: escenario == "solo-lectura" ? SeguridadServicios.Leer : SeguridadServicios.Recibir);
         using var cliente = app.GetTestClient();
         cliente.BaseAddress = new Uri(escenario == "http" ? "http://localhost" : "https://localhost");
         if (escenario != "sin-token")
@@ -119,26 +128,63 @@ public sealed class SeguridadServiciosTests
         Assert.Equal(HttpStatusCode.Forbidden, denegada.StatusCode);
         Assert.Null(evento.Datos);
 
-        cliente.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Emitir(clave, "hemovigilancia"));
-        using var respuesta = await cliente.PostAsJsonAsync("/api/v1/reportes-eventos", datos);
+        await using var appAutorizada = await CrearApi(clave, recepcion, evento, SeguridadServicios.ReportarEvento);
+        using var clienteAutorizado = appAutorizada.GetTestClient();
+        clienteAutorizado.BaseAddress = new Uri("https://localhost");
+        clienteAutorizado.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Emitir(clave, "valido"));
+        using var respuesta = await clienteAutorizado.PostAsJsonAsync("/api/v1/reportes-eventos", datos);
         Assert.Equal(HttpStatusCode.Created, respuesta.StatusCode);
         Assert.Equal("urgencias", evento.Datos?.Modulo);
         Assert.Equal(datos.folioEntrega, evento.Datos?.FolioEntrega);
     }
 
-    private static async Task<WebApplication> CrearApi(RSA clave, RecepcionEspia recepcion, EventoEspia? evento = null)
+    [Theory]
+    [InlineData(true, "127.0.0.1", "localhost", HttpStatusCode.Created)]
+    [InlineData(true, "192.0.2.10", "localhost", HttpStatusCode.Forbidden)]
+    [InlineData(true, "127.0.0.1", "servicio.example.test", HttpStatusCode.Forbidden)]
+    [InlineData(false, "127.0.0.1", "localhost", HttpStatusCode.Forbidden)]
+    public async Task HttpSoloEnLoopbackConLaboratorioHabilitado(bool laboratorio, string ip, string host,
+        HttpStatusCode esperado)
+    {
+        using var clave = RSA.Create(2048);
+        var registro = new RecepcionEspia();
+        await using var app = await CrearApi(clave, registro, laboratorio: laboratorio, ip: IPAddress.Parse(ip));
+        using var cliente = app.GetTestClient();
+        cliente.BaseAddress = new Uri($"http://{host}");
+        cliente.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Emitir(clave, "valido"));
+        using var respuesta = await EnviarRecepcion(cliente);
+        Assert.Equal(esperado, respuesta.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false, "http://localhost:5089")]
+    [InlineData(true, "http://servicio.example.test")]
+    public void RechazaConfiguracionHttpFueraDelLaboratorio(bool desarrollo, string url)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Seguridad:Url"] = url,
+            ["Seguridad:PermitirHttpLaboratorio"] = "true"
+        }).Build();
+        Assert.Throws<InvalidOperationException>(() => new PerfilSeg(config.GetSection("Seguridad"), desarrollo));
+    }
+
+    private static async Task<WebApplication> CrearApi(RSA clave, RecepcionEspia recepcion, EventoEspia? evento = null,
+        string permiso = SeguridadServicios.Recibir, bool laboratorio = false, IPAddress? ip = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Integracion:Autoridad"] = Emisor,
-            ["Integracion:Emisor"] = Emisor,
-            ["Integracion:Audiencia"] = Audiencia,
-            ["Integracion:Servicios:urgencias:Sujeto"] = "cliente-urgencias",
+            ["Seguridad:Url"] = laboratorio ? "http://localhost:5089" : Url,
+            ["Seguridad:PermitirHttpLaboratorio"] = laboratorio.ToString(),
+            ["Integracion:Servicios:urgencias:ClientId"] = "cliente-urgencias",
+            ["Integracion:Servicios:urgencias:Modulo"] = "urgencias",
+            ["Integracion:Servicios:urgencias:ModuloSeg"] = "URG",
+            ["Integracion:Servicios:urgencias:Permisos:0"] = permiso,
             ["Integracion:Servicios:urgencias:ActorUid"] = Acuse.ToString()
         });
-        var seguridad = new SeguridadServicios(builder.Configuration.GetSection("Integracion"));
+        var seguridad = new SeguridadServicios(builder.Configuration, desarrollo: laboratorio);
         seguridad.Registrar(builder.Services);
         builder.Services.PostConfigure<JwtBearerOptions>(SeguridadServicios.Esquema, opciones =>
         {
@@ -154,6 +200,11 @@ public sealed class SeguridadServiciosTests
             limite => { limite.PermitLimit = 60; limite.Window = TimeSpan.FromMinutes(1); }));
 
         var app = builder.Build();
+        if (ip is not null) app.Use(async (contexto, siguiente) =>
+        {
+            contexto.Connection.RemoteIpAddress = ip;
+            await siguiente(contexto);
+        });
         app.UseAuthentication();
         app.UseRateLimiter();
         app.UseAuthorization();
@@ -169,26 +220,27 @@ public sealed class SeguridadServiciosTests
     private static string Emitir(RSA clave, string escenario)
     {
         var ahora = DateTime.UtcNow;
-        var claims = new[]
+        var claims = new List<Claim>
         {
             new Claim("sub", escenario == "sujeto-ajeno" ? "otro-cliente" : "cliente-urgencias"),
-            new Claim("scope", escenario switch
-            {
-                "solo-lectura" => SeguridadServicios.Leer,
-                "hemovigilancia" => SeguridadServicios.ReportarEvento,
-                _ => SeguridadServicios.Recibir
-            })
+            new Claim("client_id", escenario is "sujeto-ajeno" or "cliente-distinto" ? "otro-cliente" : "cliente-urgencias"),
+            new Claim("modulo", escenario == "modulo-ajeno" ? "QX" : "URG"),
+            new Claim("rol", escenario == "personal" ? "BS_MEDICO" : "SERVICIO")
         };
+        // Un scope del token no concede permisos que el registro local no otorgó.
+        if (escenario == "solo-lectura") claims.Add(new("scope", SeguridadServicios.Recibir));
+        if (escenario == "cliente-duplicado") claims.Add(new("client_id", "otro-cliente"));
         var descriptor = new SecurityTokenDescriptor
         {
             Issuer = escenario == "emisor-ajeno" ? "https://otro.example.test" : Emisor,
             Audience = escenario == "audiencia-ajena" ? "otra-api" : Audiencia,
             Subject = new ClaimsIdentity(claims),
-            TokenType = escenario == "id-token" ? "JWT" : "at+jwt",
+            TokenType = escenario == "tipo-ajeno" ? "at+jwt" : "JWT",
             IssuedAt = ahora.AddMinutes(-10),
-            NotBefore = ahora.AddMinutes(-10),
+            NotBefore = escenario == "aun-no-vigente" ? ahora.AddMinutes(2) : ahora.AddMinutes(-10),
             Expires = escenario == "expirado" ? ahora.AddMinutes(-5) : ahora.AddMinutes(5),
-            SigningCredentials = new SigningCredentials(new RsaSecurityKey(clave) { KeyId = "clave-prueba" }, SecurityAlgorithms.RsaSha256)
+            SigningCredentials = new SigningCredentials(new RsaSecurityKey(clave) { KeyId = "clave-prueba" },
+                escenario == "algoritmo-ajeno" ? SecurityAlgorithms.RsaSha384 : SecurityAlgorithms.RsaSha256)
         };
         return new JwtSecurityTokenHandler().CreateEncodedJwt(descriptor);
     }

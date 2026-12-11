@@ -1,6 +1,6 @@
 # Integración de servicios hospitalarios
 
-La API publica las rutas de integración cuando `Integracion__Habilitada=true`. La autenticación valida la firma, el emisor, la audiencia, la vigencia y el tipo `at+jwt`. Requiere HTTPS para la solicitud y para los metadatos del emisor. El proveedor hospitalario emite los tokens de acceso de las cuentas de servicio. [Referencia de autenticación de ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0)
+La API publica las rutas de integración cuando `Integracion__Habilitada=true`. SEG emite los tokens de las cuentas de servicio. La API valida firma `RS256`, tipo `JWT`, emisor, audiencia y vigencia con 30 segundos de tolerancia. Comprueba el emisor de Discovery antes de obtener el JWKS y usa el gestor de metadatos para renovar las claves. [Referencia de autenticación de ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0)
 
 ## Configuración
 
@@ -8,15 +8,20 @@ La API publica las rutas de integración cuando `Integracion__Habilitada=true`. 
 | --- | --- |
 | `ConnectionStrings__BancoSangre` | Cadena de la primaria con el rol de aplicación. Aplica las migraciones en orden según [la guía de base de datos](../database/README.md). |
 | `Integracion__Habilitada` | Activa las rutas autenticadas. Por omisión están desactivadas. |
-| `Integracion__Autoridad` | URL HTTPS para descubrir metadatos OpenID Connect y claves de firma. |
-| `Integracion__Emisor` | Valor exacto del claim `iss`. |
-| `Integracion__Audiencia` | Identificador de esta API en el emisor. |
-| `Integracion__Servicios__urgencias__Sujeto` | Valor exacto de `sub` del servicio de Urgencias. |
-| `Integracion__Servicios__urgencias__ActorUid` | UID de auditoría asignado al servicio de Urgencias. |
+| `Seguridad__Url` | URL base de SEG. Se usa para descubrir los metadatos. |
+| `Seguridad__MetadataAddress` | URL explícita de Discovery si difiere de la ruta predeterminada. |
+| `Seguridad__Emisor` | Valor exacto de `iss`. Predeterminado `hospital-seguridad`. |
+| `Seguridad__Audiencia` | Audiencia del token de acceso. Predeterminado `hospital-api`. |
+| `Seguridad__PermitirHttpLaboratorio` | Activación explícita en `Development` para Discovery, JWKS y peticiones entrantes por HTTP en loopback. En ambientes compartidos se requiere HTTPS. |
+| `Integracion__Servicios__urgencias__ClientId` | Cliente registrado en SEG. Debe coincidir con `client_id` y `sub`. |
+| `Integracion__Servicios__urgencias__Modulo` | Nombre interno. Valores admitidos `urgencias`, `quirofano` y `piso-hospitalario`. |
+| `Integracion__Servicios__urgencias__ModuloSeg` | Valor exacto del claim `modulo` firmado por SEG para ese cliente. |
+| `Integracion__Servicios__urgencias__ActorUid` | UID estable de auditoría del servicio. |
+| `Integracion__Servicios__urgencias__Permisos__0` | Primer permiso local aprobado. Agrega más con índices consecutivos. Una lista vacía deniega las operaciones. |
 
-Registra Quirófano y Piso Hospitalario con `quirofano` y `piso-hospitalario` en lugar de `urgencias`. Cada entrada debe tener sujeto y UID propios. Para pruebas locales con SQL y operador ficticio se puede activar `Integracion__PermitirDemoLocal=true` en Development. En producción las rutas de demostración están deshabilitadas.
+Cada entrada de servicio usa un cliente y UID propios. El nombre de la sección distingue las entradas de configuración. Usa los valores reportados por la instancia de SEG para cada cliente. Para pruebas locales con SQL y operador ficticio se puede activar `Integracion__PermitirDemoLocal=true` en Development. En producción las rutas de demostración están deshabilitadas.
 
-Usa un token de acceso por servicio en `Authorization: Bearer …`. La API identifica el módulo por `sub` y los permisos por el claim de texto `scope`, separado por espacios. Los headers de demostración se ignoran en `/api/v1`. El límite es de 60 peticiones por minuto por servicio reconocido y por dirección para peticiones sin identidad autorizada.
+Usa un token de acceso por servicio en `Authorization: Bearer …`. La API exige un `rol` de valor `SERVICIO` y valores inequívocos para `sub`, `client_id` y `modulo`. El registro local determina el módulo interno, el actor y los permisos. Los headers de demostración y los claims de `scope` no otorgan acceso en `/api/v1`. El límite es de 60 peticiones por minuto por servicio reconocido y por dirección para peticiones sin identidad reconocida.
 
 ## Operaciones habilitadas
 
@@ -35,13 +40,47 @@ Al reportar un evento adverso, envía un UUID de operación, la descripción y l
 
 La prueba final del equipo requiere configurar el emisor, entregar un folio de prueba a cada módulo y verificar que solo su titular pueda consultarlo y confirmar su recepción. La prueba automatizada usa claves de prueba y verifica la autenticación sin solicitar credenciales reales. Consulta el [contrato hospitalario](banco-sangre.openapi.yml).
 
+## Sesión del personal
+
+Habilita `Seguridad__Personal__Habilitada=true` y configura `Seguridad__Url`, `Seguridad__Personal__ClientId`, `Seguridad__Personal__ClientSecret` en el almacén de secretos y `Seguridad__Personal__UrlPublica` con el origen de la interfaz. Para Angular local se puede usar `http://localhost:4200` con la excepción de laboratorio. En el entorno compartido usa el origen HTTPS.
+
+Registra en SEG el cliente confidencial del módulo BS y las URIs exactas `/signin-oidc` y `/signout-callback-oidc` en ese mismo origen. Sirve Angular en el mismo origen público que la API y encamina ambas rutas de retorno al backend. El proxy Angular de desarrollo ya las encamina.
+
+Si un proxy autorizado termina HTTPS, conserva el encabezado `Host` original y configura su IP en `Seguridad__ProxyConfiable`. La API usa `X-Forwarded-For` y `X-Forwarded-Proto` solo desde ese proxy. Para el inventario autenticado, Angular usa la capacidad `consulta-inventario` y consulta `/api/personal/inventario`. El canal WebSocket de la demostración queda fuera de ese recorrido.
+
+`GET /api/personal/inicio` inicia Authorization Code con PKCE S256. `GET /api/personal/sesion` requiere cookie y devuelve los roles de Banco de Sangre y un token CSRF. `POST /api/personal/salida` comprueba el token CSRF y elimina la sesión local antes de cerrar la sesión central. El cliente puede enviar el token por el campo `__RequestVerificationToken` o el encabezado `X-BS-CSRF`.
+
+Los tokens quedan en el servidor. La sesión vence con el token de acceso. El almacenamiento de tickets actual es en memoria y es apropiado para una única instancia. Un despliegue con varias instancias requiere compartir los tickets y las claves de protección de datos.
+
+### Matriz provisional de operaciones
+
+Para probar las rutas bajo `/api/personal`, activa `Seguridad__Personal__OperacionesLaboratorio=true` junto con la sesión del personal en `Development` y usa SQL Server con datos ficticios. Las operaciones verifican la cookie y el rol. Para escrituras usa el token CSRF de `GET /api/personal/sesion` en el encabezado `X-BS-CSRF`. SQL recibe el UID autenticado de personal como actor. Las rutas de demostración quedan deshabilitadas con esta configuración predeterminada.
+
+| Operación | BS_MEDICO | BS_PERSONAL_BANCO | BS_ADMIN |
+| --- | --- | --- | --- |
+| Consultar inventario, caducidad, equipo y temperatura | Sí | Sí | Sí |
+| Consultar solicitudes pendientes y trazabilidad de unidades | Sí | Sí | |
+| Registrar una revisión de solicitud o disponer una unidad asociada a una incidencia | Sí | | |
+| Trasladar, conciliar o dar de baja unidades. Registrar lecturas, incidencias y confirmación del respaldo | | Sí | |
+| Crear o cerrar reservas y registrar despachos | | Sí | |
+| Consultar reportes agregados de demanda y consumo | | | Sí |
+| Consultar existencias de Almacén | | Sí | Sí |
+| Preparar una requisición de Almacén | | Sí | |
+| Confirmar una requisición de Almacén | | | Sí |
+
+Las capacidades de la sesión reflejan las operaciones disponibles para los roles de Banco de Sangre presentes. Almacén requiere habilitar su cliente para que sus rutas estén disponibles. Las combinaciones de roles acumulan permisos. La matriz hospitalaria requiere aprobación de los responsables del módulo.
+
+Para el entorno compartido usa `Seguridad__Personal__OperacionesHabilitadas=true` y registra la matriz aprobada mediante entradas como `Seguridad__Personal__Permisos__reportes__0=BS_ADMIN`. Las operaciones sin asignación devuelven `403`. El arranque requiere una matriz con al menos un permiso autorizado y rechaza claves o roles desconocidos. Las demás claves son `consulta-inventario`, `trazabilidad`, `revision-clinica`, `operar-inventario`, `despacho`, `consultar-almacen`, `preparar-requisicion` y `confirmar-requisicion`.
+
 ## Avance de Almacén
 
 La migración `018_BorradoresAlmacen.sql` y el caso de uso de borradores permiten guardar y editar en SQL la petición prevista antes de confirmarla. El flujo preparado de confirmación congela esa petición antes del envío, conserva el acuse y evita que una respuesta tardía revierta un acuse ya registrado; un conflicto queda en revisión. El adaptador HTTP reutiliza los bytes guardados al reintentar. Estas piezas se prueban con servicios ficticios y no activan por sí mismas el envío real ni proporcionan permisos para el personal.
 
 La consulta preparada toma como referencia el controlador publicado de Almacén en `develop`, `GET /api/inventario` con `unidad`, `almacen` y `clave`. Se debe confirmar que esa versión y los valores de configuración correspondan al entorno compartido. Una lista sin filas se informa como sin coincidencias, no como cero. La ruta externa, URL, identidad, permisos, área y claves habilitadas siguen pendientes de confirmación; no se debe utilizar esta implementación como integración hospitalaria operativa hasta acordarlos y probarlos.
 
-El borrador está disponible con SQL en desarrollo. La consulta externa y la confirmación se habilitan solo en la API de desarrollo local con `Almacen__Habilitado=true`, `Almacen__Url` con el origen HTTPS, `Almacen__Unidad`, `Almacen__Nombre` para el almacén, `Almacen__AreaSolicitanteUid` y `Almacen__Token` con el token de servicio vigente. El servidor valida el área antes del envío. Guarda el token como secreto local y renuévalo según el proveedor de Almacén.
+La consulta externa y la confirmación se habilitan con SQL, `Almacen__Habilitado=true`, `Almacen__Url` con el origen HTTPS, `Almacen__Unidad`, `Almacen__Nombre` y `Almacen__AreaSolicitanteUid`. Para personal en un entorno compartido se requieren las políticas aprobadas y la autenticación de servicio de SEG. El servidor valida el área antes del envío.
+
+Con `Almacen__Autenticacion=Seg`, configura `Seguridad__Url`, `Almacen__ClientId` y el secreto `Almacen__ClientSecret` a través del almacén de secretos del backend. El cliente pide el token en `/connect/token`, lo reutiliza hasta poco antes de `expires_in` y lo adjunta solo al origen HTTPS configurado de Almacén. Un reintento sigue usando el borrador y el cuerpo congelados. El modo `TokenFijo` conserva la configuración de laboratorio con `Almacen__Token`.
 
 La prueba SQL temporal usa respuestas HTTP simuladas para verificar el reintento y la persistencia del acuse. La prueba conjunta requiere confirmar ruta, claves, áreas, permisos y credenciales con Almacén y verificar su acuse sobre un ambiente compartido. La exposición a usuarios requiere autenticación y autorización de personal.
 
