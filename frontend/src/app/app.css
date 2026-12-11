@@ -58,3 +58,24 @@ nav a.activa {
 main {
   padding-bottom: 2rem;
 }
+
+/* Propuesta visual del encabezado y la navegación. */
+.cabecera { background: #fff; color: var(--texto); border-bottom: 1px solid #eae8eb; }
+.cabecera-contenido { min-height: 5.5rem; gap: .75rem 1.25rem; padding-block: 1rem; }
+h1 { display: flex; align-items: center; gap: .8rem; margin-right: auto; color: #27313c; font-size: clamp(1.05rem, 2.2vw, 1.3rem); font-weight: 750; letter-spacing: -.035em; }
+h1::before { display: grid; place-items: center; width: 2.7rem; height: 2.7rem; border-radius: .8rem; background: #9a2744; box-shadow: 0 5px 12px rgba(154,39,68,.18); color: #fff; content: '+'; font-size: 1.8rem; font-weight: 400; line-height: 1; }
+.enlace-sesion { padding: .65rem .9rem; border: 1px solid #eadde1; border-radius: .6rem; color: #8a2540; font-size: .85rem; text-decoration: none; }
+.enlace-sesion:hover { background: #fcf4f6; }
+.formulario-sesion { font-size: .9rem; }
+.formulario-sesion button { min-height: 2.5rem; font-size: .85rem; }
+nav { gap: .35rem; margin-block: 1.6rem; padding: .4rem; border: 1px solid #e9e8ec; border-radius: .85rem; background: #fff; box-shadow: 0 5px 18px rgba(43,39,51,.035); }
+nav a { padding: .7rem 1rem; border: 0; border-radius: .55rem; color: #64717d; font-size: .88rem; transition: color .15s, background .15s; }
+nav a:hover { color: #8c2942; background: #fcf6f7; }
+nav a.activa { color: #8b233d; background: #f9e9ed; }
+main { padding-bottom: 3rem; }
+@media (max-width: 46rem) {
+  .cabecera-contenido { min-height: 0; gap: .75rem; }
+  h1 { flex-basis: 100%; }
+  nav { margin-block: 1rem; }
+  nav a { padding: .6rem .75rem; }
+}
