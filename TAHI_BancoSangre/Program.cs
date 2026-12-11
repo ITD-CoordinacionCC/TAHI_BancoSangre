@@ -39,7 +39,7 @@ public static class AplicacionWeb
         typeof(BloquearComponenteHandler), typeof(LiberarComponenteHandler), typeof(ReportarEventoAdversoHandler),
         typeof(RegistrarSeguimientoAdversoHandler), typeof(CerrarEventoAdversoHandler),
         typeof(ConsultarRevisionInventarioHandler), typeof(IngresarUnidadSqlHandler), typeof(CancelarSolicitudHandler),
-        typeof(SolicitarDevolucionHandler), typeof(RecibirDevolucionHandler), typeof(ConsultarDevolucionHandler), typeof(ConsultarColaSolicitudesHandler),
+        typeof(SolicitarDevolucionHandler), typeof(RecibirDevolucionHandler), typeof(ConsultarDevolucionHandler), typeof(ResolverDevolucionHandler), typeof(ConsultarColaSolicitudesHandler),
         typeof(ReportarTransfusionHandler), typeof(ConsultarConsumoHandler),
         typeof(RegistrarIncidenciaConservacionHandler), typeof(RegistrarObservacionContingenciaHandler),
         typeof(ConsultarIncidenciaConservacionHandler), typeof(ConsultarDemandaHandler),
@@ -54,6 +54,13 @@ public static class AplicacionWeb
 
     private static readonly HashSet<Type> CasosPersonal =
     [
+        typeof(RecibirDevolucionHandler), typeof(ConsultarDevolucionHandler), typeof(ResolverDevolucionHandler),
+        typeof(RegistrarSeguimientoAdversoHandler), typeof(CerrarEventoAdversoHandler),
+        typeof(IngresarUnidadSqlHandler), typeof(ProcesarComponenteHandler),
+        typeof(BloquearComponenteHandler), typeof(LiberarComponenteHandler), typeof(RegistrarRevisionLiberacionHandler),
+        typeof(RegistrarDonadorHandler), typeof(ConsultarHistorialDonadorHandler), typeof(EvaluarDonadorHandler),
+        typeof(RegistrarExtraccionHandler), typeof(RegistrarMuestraHandler), typeof(GuardarResultadoHandler),
+        typeof(ConsultarEstadisticasDonadoresHandler),
         typeof(ConsultarInventarioHandler), typeof(ConsultarAlertasCaducidadHandler), typeof(ConsultarEquipoRefrigeracionHandler),
         typeof(ConsultarTemperaturaHandler), typeof(ConsultarTrazabilidadUnidadHandler), typeof(ConsultarColaSolicitudesHandler),
         typeof(RevisarSolicitudHandler), typeof(ResolverIncidenciaConservacionHandler), typeof(TrasladarUnidadHandler),
@@ -62,6 +69,15 @@ public static class AplicacionWeb
         typeof(SuministroHandler), typeof(ConsultarConsumoHandler), typeof(ConsultarDemandaHandler),
         typeof(ConsultarInsumoHandler), typeof(GuardarBorradorRequisicionHandler), typeof(ConfirmarRequisicionHandler)
     ];
+
+    private static string? LeerProtocolo(IConfiguration configuracion, string clave)
+    {
+        var version = configuracion[clave]?.Trim().ToUpperInvariant();
+        if (version is not null && (version.Length is < 1 or > 40 || version.StartsWith("DEMO", StringComparison.Ordinal)
+            || version.Any(caracter => !char.IsAsciiLetterOrDigit(caracter) && caracter is not ('-' or '_' or '.'))))
+            throw new InvalidOperationException($"Configura una versión de protocolo aprobada en {clave}.");
+        return version;
+    }
 
     public static WebApplication Crear(WebApplicationOptions opciones)
     {
@@ -83,9 +99,22 @@ public static class AplicacionWeb
             throw new InvalidOperationException("La matriz de laboratorio solo está disponible en Development.");
         if (operacionesPersonal && (sesionPersonal is null || string.IsNullOrWhiteSpace(primaria)))
             throw new InvalidOperationException("Las operaciones del personal requieren sesión SEG y conexión SQL primaria.");
+        var protocoloCruce = LeerProtocolo(builder.Configuration, "Suministro:ProtocoloCruce");
+        var protocoloDevolucion = LeerProtocolo(builder.Configuration, "Suministro:ProtocoloDevolucion");
+        var protocoloUrgencias = LeerProtocolo(builder.Configuration, "Suministro:ProtocoloUrgencias");
+        var protocoloRevision = LeerProtocolo(builder.Configuration, "Suministro:ProtocoloRevisionLiberacion");
+        var pruebaAbo = LeerProtocolo(builder.Configuration, "Suministro:CodigoPruebaAbo");
+        var pruebaRh = LeerProtocolo(builder.Configuration, "Suministro:CodigoPruebaRh");
+        if (protocoloRevision is not null && (pruebaAbo is null || pruebaRh is null || pruebaAbo == pruebaRh))
+            throw new InvalidOperationException("Configura los códigos aprobados de grupo ABO y Rh para registrar revisiones.");
+        var revisionLiberacion = operacionesPersonal && protocoloRevision is not null;
         var matrizPersonal = operacionesPersonal
-            ? new PermisosPersonal(builder.Configuration.GetSection("Seguridad:Personal:Permisos"), laboratorioPersonal)
+            ? new PermisosPersonal(builder.Configuration.GetSection("Seguridad:Personal:Permisos"), laboratorioPersonal,
+                permitirSuministro: laboratorioPersonal || protocoloCruce is not null,
+                permitirResolucion: protocoloDevolucion is not null, permitirLiberacionUrgente: protocoloUrgencias is not null, permitirRegistrarRevision: revisionLiberacion)
             : null;
+        var claveAvisos = builder.Configuration["Avisos:Clave"];
+        var avisosHabilitados = (sqlHabilitado || operacionesPersonal) && claveAvisos is { Length: >= 32 };
         var almacenHabilitado = (sqlHabilitado || operacionesPersonal) && builder.Configuration.GetValue<bool>("Almacen:Habilitado");
         var proxyConfiable = builder.Configuration["Seguridad:ProxyConfiable"];
         if (proxyConfiable is not null)
@@ -114,15 +143,30 @@ public static class AplicacionWeb
             options.RegisterServicesFromAssemblyContaining<ConsultarEstadoHandler>();
             options.TypeEvaluator = tipo => (almacenHabilitado ||
                     (tipo != typeof(ConfirmarRequisicionHandler) && tipo != typeof(ConsultarInsumoHandler)))
-                && (operacionesClinicasDemo || (tipo != typeof(LiberacionAnticipadaDemoHandler) && tipo != typeof(ResolverDevolucionDemoHandler)))
+                && (revisionLiberacion || tipo != typeof(RegistrarRevisionLiberacionHandler))
+                && (operacionesClinicasDemo || tipo != typeof(LiberacionAnticipadaDemoHandler) || (operacionesPersonal && protocoloUrgencias is not null))
                 && (desarrollo
                 ? sqlHabilitado || !CasosConSql.Contains(tipo)
                 : tipo == typeof(ConsultarEstadoHandler) || (integracion is not null && CasosIntegracion.Contains(tipo))
-                    || (operacionesPersonal && CasosPersonal.Contains(tipo)));
+                    || (operacionesPersonal && CasosPersonal.Contains(tipo))
+                    || (operacionesPersonal && protocoloUrgencias is not null && tipo == typeof(LiberacionAnticipadaDemoHandler))
+                    || (avisosHabilitados && tipo == typeof(ConsultarRevisionInventarioHandler)));
         });
 
         builder.Services.AddSingleton(TimeProvider.System);
         Guid operadorDemo = default;
+        Guid medicoDemo = default;
+        if (operacionesClinicasDemo || (operacionesPersonal && protocoloUrgencias is not null))
+            builder.Services.AddScoped<ILiberacionAnticipadaDemo>(sp =>
+            {
+                var http = sp.GetService<IHttpContextAccessor>()?.HttpContext;
+                if (http?.Request.Path.StartsWithSegments("/api/personal") == true)
+                {
+                    var actor = Actor(sp);
+                    return new LiberacionAnticipadaDemoSqlServer(primaria!, actor, actor, protocoloUrgencias);
+                }
+                return new LiberacionAnticipadaDemoSqlServer(primaria!, medicoDemo, operadorDemo);
+            });
         Guid Actor(IServiceProvider servicios)
         {
             var contexto = servicios.GetService<IHttpContextAccessor>()?.HttpContext;
@@ -145,24 +189,14 @@ public static class AplicacionWeb
                 {
                     throw new InvalidOperationException("Configura Persistencia:OperadorDemoUid para el entorno de desarrollo.");
                 }
-                var operador = operadorDemo;
                 if (operacionesClinicasDemo)
                 {
                     if (!Guid.TryParse(builder.Configuration["Demostracion:MedicoUrgenciasUid"], out var medico)
-                        || medico == Guid.Empty || medico == operador)
+                        || medico == Guid.Empty || medico == operadorDemo)
                         throw new InvalidOperationException("Configura un médico ficticio distinto del operador para la demostración clínica.");
-                    builder.Services.AddScoped<ILiberacionAnticipadaDemo>(_ => new LiberacionAnticipadaDemoSqlServer(primaria!, medico, operador));
+                    medicoDemo = medico;
                 }
 
-                var replica = builder.Configuration.GetConnectionString("BancoSangreLectura");
-                builder.Services.AddScoped<IDonadores>(_ => new DonadoresSqlServer(primaria!, operador));
-                builder.Services.AddScoped<IProcesoDonador>(_ => new ProcesoDonadorSqlServer(primaria!, operador));
-                builder.Services.AddScoped<ILaboratorio>(_ => new LaboratorioSqlServer(primaria!, operador));
-                builder.Services.AddScoped<IProcesamiento>(_ => new ProcesamientoSqlServer(primaria!, operador));
-                builder.Services.AddScoped<IRevisionInventario>(_ => new RevisionInventarioSqlServer(primaria!));
-                builder.Services.AddScoped<IIngresoUnidadPersistente>(sp => sp.GetRequiredService<InventarioSqlServer>());
-                builder.Services.AddScoped<IEstadisticasDonadores>(
-                    _ => new EstadisticasDonadoresSqlServer(string.IsNullOrWhiteSpace(replica) ? primaria! : replica));
             }
             else
             {
@@ -182,8 +216,16 @@ public static class AplicacionWeb
 
         if (sqlHabilitado || operacionesPersonal)
         {
+            var replica = builder.Configuration.GetConnectionString("BancoSangreLectura");
+            builder.Services.AddScoped<IDonadores>(sp => new DonadoresSqlServer(primaria!, Actor(sp)));
+            builder.Services.AddScoped<IProcesoDonador>(sp => new ProcesoDonadorSqlServer(primaria!, Actor(sp)));
+            builder.Services.AddScoped<ILaboratorio>(sp => new LaboratorioSqlServer(primaria!, Actor(sp)));
+            builder.Services.AddScoped<IEstadisticasDonadores>(
+                _ => new EstadisticasDonadoresSqlServer(string.IsNullOrWhiteSpace(replica) ? primaria! : replica));
             builder.Services.AddScoped(sp => new InventarioSqlServer(primaria!, Actor(sp)));
             builder.Services.AddScoped<IInventarioLectura>(sp => sp.GetRequiredService<InventarioSqlServer>());
+            builder.Services.AddScoped<IIngresoUnidadPersistente>(sp => sp.GetRequiredService<InventarioSqlServer>());
+            builder.Services.AddScoped<IProcesamiento>(sp => new ProcesamientoSqlServer(primaria!, Actor(sp)));
             builder.Services.AddScoped<IControlInventario>(sp => sp.GetRequiredService<ControlOperativoSqlServer>());
             builder.Services.AddScoped<IControlRefrigeracion>(sp => sp.GetRequiredService<ControlOperativoSqlServer>());
             builder.Services.AddScoped<IIncidenciasConservacion>(sp => new IncidenciasConservacionSqlServer(primaria!, Actor(sp)));
@@ -198,7 +240,12 @@ public static class AplicacionWeb
 
         if (sqlHabilitado || operacionesPersonal || integracion is not null)
         {
-            builder.Services.AddScoped(sp => new SuministroSqlServer(primaria!, Actor(sp), sp.GetRequiredService<TimeProvider>()));
+            builder.Services.AddScoped(sp =>
+            {
+                var ruta = sp.GetService<IHttpContextAccessor>()?.HttpContext?.Request.Path;
+                var protocolo = ruta?.StartsWithSegments("/api/personal") == true ? protocoloCruce : null;
+                return new SuministroSqlServer(primaria!, Actor(sp), sp.GetRequiredService<TimeProvider>(), protocolo);
+            });
             builder.Services.AddScoped(sp => new ControlOperativoSqlServer(primaria!, Actor(sp)));
             builder.Services.AddScoped<ICambiosSolicitud>(sp => sp.GetRequiredService<ControlOperativoSqlServer>());
             builder.Services.AddScoped<ICancelacionSolicitud>(sp => sp.GetRequiredService<SuministroSqlServer>());
@@ -211,6 +258,13 @@ public static class AplicacionWeb
             builder.Services.AddScoped<IDevoluciones>(sp => new DevolucionesSqlServer(primaria!, Actor(sp)));
             builder.Services.AddScoped<IHemovigilancia>(sp => new HemovigilanciaSqlServer(primaria!, Actor(sp)));
         }
+
+        if (revisionLiberacion)
+            builder.Services.AddScoped<IRegistroRevisionLiberacion>(sp =>
+                new RegistroRevisionLiberacionSqlServer(primaria!, Actor(sp), protocoloRevision!, pruebaAbo!, pruebaRh!));
+
+        if (avisosHabilitados || sqlHabilitado)
+            builder.Services.AddScoped<IRevisionInventario>(_ => new RevisionInventarioSqlServer(primaria!));
 
         builder.Services.AddRateLimiter(options =>
         {
@@ -279,12 +333,11 @@ public static class AplicacionWeb
             app.UseAuthorization();
         if (integracion is not null)
             app.MapearIntegracionHospitalaria(integracion);
-        sesionPersonal?.Mapear(app, matrizPersonal, almacenHabilitado);
+        sesionPersonal?.Mapear(app, matrizPersonal, almacenHabilitado, avisosHabilitados);
         if (operacionesPersonal)
-            app.MapearOperacionesPersonal(almacenHabilitado);
+            app.MapearOperacionesPersonal(almacenHabilitado, protocoloDevolucion, protocoloUrgencias is not null, revisionLiberacion);
 
-        var claveAvisos = builder.Configuration["Avisos:Clave"];
-        if (sqlHabilitado && claveAvisos is { Length: >= 32 })
+        if (avisosHabilitados)
         {
             var esperada = SHA256.HashData(Encoding.UTF8.GetBytes("Bearer " + claveAvisos));
             app.MapGet("/api/interno/inventario/revision", async (

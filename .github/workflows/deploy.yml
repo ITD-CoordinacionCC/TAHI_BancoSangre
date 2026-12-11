@@ -23,6 +23,15 @@ jobs:
       - name: Publicar API (.NET)
         run: dotnet publish ./TAHI_BancoSangre/TAHI_BancoSangre.csproj --configuration Release -o ./publish
 
+      - name: Publicar servicio WebSocket (.NET)
+        run: dotnet publish ./TAHI_BancoSangre.Avisos/TAHI_BancoSangre.Avisos.csproj --configuration Release -o ./publish-avisos
+
+      - name: Subir artefacto de avisos
+        uses: actions/upload-artifact@v6
+        with:
+          name: tahi-bancosangre-avisos
+          path: ./publish-avisos
+
       - name: Subir artefacto publicado
         uses: actions/upload-artifact@v6
         with:

@@ -43,6 +43,7 @@
                 <th scope="col">Prioridad</th>
                 <th scope="col">Recepción (hora local)</th>
                 <th scope="col">Unidades pendientes</th>
+                @if (puedeConsultarInventario()) { <th scope="col">Disponibilidad</th> }
                 @if (puedeRevisar()) { <th scope="col">Acción</th> }
               </tr>
             </thead>
@@ -56,6 +57,9 @@
                   </span></td>
                   <td>{{ solicitud.recibidaEn | date:'dd/MM/yyyy HH:mm' }}</td>
                   <td>{{ solicitud.pendientesDeEntrega }}</td>
+                  @if (puedeConsultarInventario()) {
+                    <td><a routerLink="/personal/unidades-listas" [queryParams]="{ folio: solicitud.folio, componente: solicitud.componente, urgente: solicitud.prioridad === 'URGENTE' ? '1' : null }">Ver unidades listas</a></td>
+                  }
                   @if (puedeRevisar()) {
                     <td>
                       <button type="button" class="secundario" [disabled]="guardando()"

@@ -23,12 +23,14 @@ describe('Reportes del personal', () => {
     llenar('desde', '2026-12-01T00:00'); llenar('hasta', '2026-12-02T00:00'); enviar();
     const demanda = http.expectOne(r => r.url === '/api/personal/reportes/demanda');
     const consumo = http.expectOne(r => r.url === '/api/personal/reportes/consumo');
+    http.expectOne(r => r.url === '/api/personal/reportes/donadores').flush({ donadoresUnicos: 3, evaluaciones: 4, donaciones: 2 });
     expect(demanda.request.params.get('desde')).toBe(new Date('2026-12-01T00:00').toISOString());
     demanda.flush([{ componente: 'ERITROCITOS', solicitadas: 4, entregadas: 2, pendientes: 2 }]);
     consumo.flush([{ modulo: 'URGENCIAS', entregadas: 2, devueltasRecibidas: 1, transfundidas: 1 }]);
     fixture.detectChanges();
     expect(vista.textContent).toContain('Eritrocitos'); expect(vista.textContent).toContain('URGENCIAS');
     expect(vista.textContent).toContain('Devoluciones recibidas');
+    expect(vista.textContent).toContain('Donadores únicos');
   });
   it('valida que el fin sea posterior al inicio', () => {
     const { http, vista, llenar, enviar } = iniciar();
@@ -41,6 +43,7 @@ describe('Reportes del personal', () => {
     llenar('desde', '2026-12-01T00:00'); llenar('hasta', '2026-12-02T00:00'); enviar();
     const demanda = http.expectOne(r => r.url === '/api/personal/reportes/demanda');
     const consumo = http.expectOne(r => r.url === '/api/personal/reportes/consumo');
+    http.expectOne(r => r.url === '/api/personal/reportes/donadores').flush({ donadoresUnicos: 0, evaluaciones: 0, donaciones: 0 });
     demanda.flush([]); consumo.flush(null, { status: 403, statusText: 'Forbidden' });
     fixture.detectChanges();
     expect(vista.querySelector('[role="alert"]')?.textContent).toContain('no tiene permiso');

@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute } from '@angular/router';
 import { DonadoresDemo } from './donadores-demo';
 
 describe('Demostración de donadores', () => {
@@ -33,5 +34,32 @@ describe('Demostración de donadores', () => {
     llenar('referencia', 'PRUEBA-01'); llenar('nombre', 'Donador de prueba'); enviar(0);
     http.expectOne('/api/demo/donadores').flush(null, { status: 409, statusText: 'Conflict' }); fixture.detectChanges();
     expect(vista.querySelector('[role="alert"]')?.textContent).toContain('otro nombre');
+  });
+});
+
+describe('Donadores del personal', () => {
+  beforeEach(() => TestBed.configureTestingModule({ imports: [DonadoresDemo], providers: [
+    provideHttpClient(), provideHttpClientTesting(), { provide: ActivatedRoute, useValue: { snapshot: { data: { personal: true } } } },
+  ] }));
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('registra al donador en la API autenticada con CSRF', () => {
+    const fixture = TestBed.createComponent(DonadoresDemo);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/personal/sesion').flush({ roles: [], capacidades: ['gestion-donadores'], tokenCsrf: 'prueba' });
+    fixture.detectChanges();
+    const vista: HTMLElement = fixture.nativeElement;
+    for (const [nombre, valor] of [['referencia', 'REG-1'], ['nombre', 'Persona de prueba']]) {
+      const campo = vista.querySelector<HTMLInputElement>(`[formControlName="${nombre}"]`)!;
+      campo.value = valor;
+      campo.dispatchEvent(new Event('input'));
+    }
+    vista.querySelector('form')!.dispatchEvent(new Event('submit'));
+    const req = http.expectOne('/api/personal/donadores');
+    expect(req.request.headers.get('X-BS-CSRF')).toBe('prueba');
+    req.flush({ uid: '12345678-1234-4234-8234-123456789012', referencia: 'REG-1', nombre: 'Persona de prueba' });
+    fixture.detectChanges();
+    expect(vista.textContent).toContain('Persona de prueba');
+    expect(vista.textContent).not.toContain('Registrar evaluación');
   });
 });

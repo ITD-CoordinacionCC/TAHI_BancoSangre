@@ -12,7 +12,7 @@ public interface ILiberacionAnticipadaDemo
 
 public sealed record DetalleLiberacionAnticipada(Guid Uid, string FolioSolicitud, string Estado, string Motivo,
     Guid SolicitadaPorUid, DateTime SolicitadaEn, IReadOnlyList<Guid> Unidades, string? FolioEntrega,
-    Guid? AutorizadaPorUid, DateTime? AutorizadaEn, string? VersionReglas);
+    Guid? AutorizadaPorUid, DateTime? AutorizadaEn, string? VersionReglas, IReadOnlyList<Guid>? UnidadesConCrucePendiente = null);
 
 public sealed record SolicitarLiberacionAnticipadaDemo(string Folio, Guid Uid, string? Motivo, Guid[]? Unidades)
     : IRequest<Registro<DetalleLiberacionAnticipada>>;

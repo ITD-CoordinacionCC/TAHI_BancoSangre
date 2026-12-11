@@ -8,7 +8,8 @@ using TAHI_BancoSangre.Aplicacion.Suministro;
 
 namespace TAHI_BancoSangre.Infraestructura.SqlServer;
 
-public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProvider reloj) : ISolicitudes, ISuministro, ICancelacionSolicitud
+public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProvider reloj, string? protocoloCruce = null)
+    : ISolicitudes, ISuministro, ICancelacionSolicitud
 {
     public async Task<EstadoSolicitud> CancelarAsync(string modulo, string folio, Guid uidOrigen, string motivo, CancellationToken token)
     {
@@ -204,6 +205,7 @@ public sealed class SuministroSqlServer(string primaria, Guid operador, TimeProv
         Agregar(comando, "@unidades", SqlDbType.NVarChar, JsonSerializer.Serialize(unidades), -1);
         Agregar(comando, "@muestra", SqlDbType.UniqueIdentifier, cruce?.UidMuestra);
         Agregar(comando, "@compatible", SqlDbType.Bit, cruce?.Compatible);
+        if (protocoloCruce is not null) Agregar(comando, "@protocolo", SqlDbType.VarChar, protocoloCruce, 40);
         Agregar(comando, "@operacion", SqlDbType.UniqueIdentifier, operacion);
         try
         {

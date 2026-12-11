@@ -1,0 +1,48 @@
+<section aria-labelledby="titulo-procesamiento">
+  <div class="vista-cabecera"><h2 id="titulo-procesamiento">Procesamiento de unidades</h2></div>
+  @if (operacion.error()) { <p class="aviso-error" role="alert">{{ operacion.error() }}</p> }
+  @if (operacion.mensaje()) { <p class="aviso" role="status">{{ operacion.mensaje() }}</p> }
+  @if (operacion.puede('operar-inventario')) {
+    <h3>Ingresar unidad o registrar componente derivado</h3>
+    <form class="filtros" [formGroup]="unidad" (ngSubmit)="registrar()">
+      <label>Origen <select formControlName="origen"><option value="donacion">Donación</option>
+        <option value="unidad">Unidad para procesamiento</option></select></label>
+      <label>UID de origen <input formControlName="origenUid" maxlength="36" /></label>
+      <label>Número de la unidad <input formControlName="numero" maxlength="60" /></label>
+      <label>Componente <select formControlName="componente"><option value="">Seleccionar</option>
+        @for (componente of componentes; track componente.codigo) { <option [value]="componente.codigo">{{ componente.nombre }}</option> }
+      </select></label>
+      <label>Variante <input formControlName="variante" maxlength="60" /></label>
+      <label>Versión de política de conservación <input formControlName="versionPolitica" maxlength="30" /></label>
+      <label>Ubicación UID <input formControlName="ubicacionUid" maxlength="36" /></label>
+      <label>Caducidad (hora local) <input type="datetime-local" formControlName="caducidad" /></label>
+      <button type="submit" [disabled]="operacion.procesando()">Registrar</button>
+    </form>
+    <h3>Bloquear unidad</h3>
+    <form class="filtros" [formGroup]="bloqueo" (ngSubmit)="bloquear()">
+      <label>Unidad UID <input formControlName="uid" maxlength="36" /></label>
+      <label>Código <input formControlName="codigo" maxlength="40" /></label>
+      <label>Motivo <textarea formControlName="motivo" maxlength="500"></textarea></label>
+      <button type="submit" [disabled]="operacion.procesando()">Bloquear</button>
+    </form>
+  }
+  @if (operacion.puede('registrar-revision-liberacion')) {
+    <h3>Registrar revisión de liberación aprobada</h3>
+    <form class="filtros" [formGroup]="revision" (ngSubmit)="registrarRevision()">
+      <label>Unidad UID <input formControlName="unidad" maxlength="36" /></label>
+      <label>Resultado final de grupo UID <input formControlName="resultadoAboUid" maxlength="36" /></label>
+      <label>Resultado final de Rh UID <input formControlName="resultadoRhUid" maxlength="36" /></label>
+      <label>Válida hasta (hora local) <input type="datetime-local" formControlName="validaHasta" /></label>
+      <label>Referencia de aprobación clínica <input formControlName="referencia" maxlength="200" /></label>
+      <button type="submit" [disabled]="operacion.procesando()">Registrar revisión</button>
+    </form>
+  }
+  @if (operacion.puede('revision-clinica')) {
+    <h3>Liberar unidad con revisión vigente</h3>
+    <form class="filtros" [formGroup]="liberacion" (ngSubmit)="liberar()">
+      <label>Unidad UID <input formControlName="uid" maxlength="36" /></label>
+      <label>Revisión UID <input formControlName="revision" maxlength="36" /></label>
+      <button type="submit" [disabled]="operacion.procesando()">Liberar</button>
+    </form>
+  }
+</section>

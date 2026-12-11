@@ -1,4 +1,5 @@
 import { DatePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -20,7 +21,7 @@ const VALIDAR_UID = /^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f]{8}(?:-[0
 
 @Component({
   selector: 'app-solicitudes-personal',
-  imports: [DatePipe, ReactiveFormsModule],
+  imports: [DatePipe, ReactiveFormsModule, RouterLink],
   templateUrl: './solicitudes-personal.html',
   styleUrl: './solicitudes-personal.css',
 })
@@ -38,6 +39,10 @@ export class SolicitudesPersonal {
   protected readonly confirmacion = signal('');
   protected readonly busqueda = signal('');
   protected readonly prioridad = signal<'todas' | PrioridadSolicitud>('todas');
+  protected readonly puedeConsultarInventario = computed(() => {
+    const cuenta = this.sesion.estado();
+    return esCuenta(cuenta) && cuenta.capacidades.includes('consulta-inventario');
+  });
   protected readonly puedeRevisar = computed(() => {
     const cuenta = this.sesion.estado();
     return esCuenta(cuenta) && cuenta.capacidades.includes('revision-clinica');

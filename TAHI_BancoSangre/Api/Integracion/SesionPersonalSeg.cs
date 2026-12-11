@@ -148,7 +148,7 @@ internal sealed class SesionPersonalSeg
         }));
     }
 
-    internal void Mapear(WebApplication app, PermisosPersonal? matriz, bool almacen)
+    internal void Mapear(WebApplication app, PermisosPersonal? matriz, bool almacen, bool avisosInventario = false)
     {
         var rutas = app.MapGroup(Prefijo).RequireRateLimiting(Limite);
         rutas.MapGet("/inicio", () => Results.Challenge(new AuthenticationProperties { RedirectUri = "/" }, [Oidc]));
@@ -161,6 +161,7 @@ internal sealed class SesionPersonalSeg
                 nombre = contexto.User.Identity?.Name,
                 roles,
                 capacidades = matriz?.Capacidades(contexto.User, almacen) ?? [],
+                avisosInventario,
                 tokenCsrf = csrf.GetAndStoreTokens(contexto).RequestToken
             });
         }).RequireAuthorization(Cookie);

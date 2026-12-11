@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { BancoSangreApi, EntregaSuministro } from './banco-sangre-api';
 import { SesionPersonal, esCuenta } from './sesion-personal';
 
@@ -19,11 +20,62 @@ export class SuministroPersonal {
     folio: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(80)] }),
     unidad: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(UID)] }),
   });
+  protected readonly cruce = new FormGroup({
+    folio: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(80)] }),
+    unidad: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(UID)] }),
+    muestra: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(UID)] }),
+    resultado: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+  });
   protected readonly despacho = new FormGroup({
     folio: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(80)] }),
     operacion: new FormControl(crypto.randomUUID(), { nonNullable: true, validators: [Validators.required, Validators.pattern(UID)] }),
     unidades: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(1900)] }),
   });
+
+  private readonly crucePosterior: boolean;
+
+  constructor() {
+    const ruta = inject(ActivatedRoute, { optional: true });
+    const parametros = ruta?.snapshot.queryParamMap;
+    this.crucePosterior = parametros?.get('seguimiento') === '1';
+    const folio = parametros?.get('folio')?.slice(0, 80) ?? '';
+    const referencia = parametros?.get('unidad') ?? '';
+    const unidad = UID.test(referencia) ? referencia : '';
+    this.reserva.patchValue({ folio, unidad });
+    this.cruce.patchValue({ folio, unidad });
+    this.despacho.patchValue({ folio });
+  }
+
+  protected puede(capacidad: string): boolean {
+    const cuenta = this.sesion.estado();
+    return esCuenta(cuenta) && cuenta.capacidades.includes(capacidad);
+  }
+
+  protected registrarCruce(): void {
+    const cuenta = this.sesion.estado();
+    if (!esCuenta(cuenta) || !cuenta.capacidades.includes('registrar-cruce') || this.procesando()) return;
+    this.error.set('');
+    this.mensaje.set('');
+    this.entrega.set(null);
+    const { folio, unidad, muestra, resultado } = this.cruce.getRawValue();
+    if (this.cruce.invalid || !folio.trim() || (resultado !== 'compatible' && resultado !== 'incompatible')) {
+      this.cruce.markAllAsTouched();
+      this.error.set('Indica el folio, los UID de unidad y muestra y el resultado del cruce.');
+      return;
+    }
+    this.procesando.set(true);
+    const compatible = resultado === 'compatible';
+    this.api.registrarCruce(folio.trim(), unidad, muestra, compatible, cuenta.tokenCsrf)
+      .pipe(takeUntilDestroyed(this.vida)).subscribe({
+        next: () => {
+          this.procesando.set(false);
+          if (compatible) this.mensaje.set('Cruce compatible registrado.');
+          else this.mensaje.set(this.crucePosterior ? 'Cruce posterior incompatible registrado para la unidad despachada.'
+            : 'Cruce incompatible registrado. Revisa otra unidad para este folio.');
+        },
+        error: error => this.mostrarError(error),
+      });
+  }
 
   protected cambiarReserva(accion: 'reservar' | 'cerrar'): void {
     const cuenta = this.sesion.estado();

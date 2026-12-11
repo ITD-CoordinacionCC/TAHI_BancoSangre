@@ -33,6 +33,11 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 var origenPermitido = builder.Configuration["Avisos:Origen"];
+if (!builder.Environment.IsDevelopment() && (!Uri.TryCreate(origenPermitido, UriKind.Absolute, out var origenPublico)
+    || origenPublico.Scheme != Uri.UriSchemeHttps || origenPublico.GetLeftPart(UriPartial.Authority) != origenPermitido))
+{
+    throw new InvalidOperationException("Configura Avisos:Origen con el origen HTTPS público exacto.");
+}
 app.UseWebSockets();
 app.UseRateLimiter();
 app.MapGet("/ws/inventario", async (HttpContext contexto, RevisionActual revision) =>
@@ -44,7 +49,8 @@ app.MapGet("/ws/inventario", async (HttpContext contexto, RevisionActual revisio
         return;
     }
     var origen = contexto.Request.Headers.Origin.ToString();
-    if (origen.Length != 0 && !string.Equals(origen, origenPermitido, StringComparison.Ordinal))
+    var permiteSinOrigen = builder.Environment.IsDevelopment() && origen.Length == 0;
+    if (!permiteSinOrigen && !string.Equals(origen, origenPermitido, StringComparison.Ordinal))
     {
         contexto.Response.StatusCode = 403;
         return;

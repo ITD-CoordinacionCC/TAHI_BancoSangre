@@ -48,12 +48,22 @@ export class App implements OnInit {
           void this.router.navigateByUrl('/personal/requisiciones');
         } else if (esCuenta(cuenta) && cuenta.capacidades.includes('reportes')) {
           void this.router.navigateByUrl('/personal/reportes');
-        } else if (esCuenta(cuenta) && cuenta.capacidades.includes('despacho')) {
+        } else if (esCuenta(cuenta) && cuenta.capacidades.includes('registrar-laboratorio')) {
+          void this.router.navigateByUrl('/personal/laboratorio');
+        } else if (esCuenta(cuenta) && (cuenta.capacidades.includes('gestion-donadores') || cuenta.capacidades.includes('evaluar-donador'))) {
+          void this.router.navigateByUrl('/personal/donadores');
+        } else if (esCuenta(cuenta) && (cuenta.capacidades.includes('despacho') || cuenta.capacidades.includes('registrar-cruce'))) {
           void this.router.navigateByUrl('/personal/suministro');
         } else if (esCuenta(cuenta) && cuenta.capacidades.includes('operar-inventario')) {
           void this.router.navigateByUrl('/personal/operacion-inventario');
         } else if (esCuenta(cuenta) && cuenta.capacidades.includes('revision-clinica')) {
           void this.router.navigateByUrl('/personal/incidencias');
+        } else if (esCuenta(cuenta) && (cuenta.capacidades.includes('solicitar-liberacion-urgente') || cuenta.capacidades.includes('autorizar-liberacion-urgente'))) {
+          void this.router.navigateByUrl('/personal/urgencias');
+        } else if (esCuenta(cuenta) && (cuenta.capacidades.includes('recibir-devoluciones') || cuenta.capacidades.includes('resolver-devoluciones') || cuenta.capacidades.includes('hemovigilancia'))) {
+          void this.router.navigateByUrl('/personal/operaciones-clinicas');
+        } else if (esCuenta(cuenta) && cuenta.capacidades.includes('registrar-revision-liberacion')) {
+          void this.router.navigateByUrl('/personal/procesamiento');
         } else if (cuenta === null && this.modoDesarrollo) {
           void this.router.navigateByUrl('/inventario');
         }

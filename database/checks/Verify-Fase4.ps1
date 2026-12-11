@@ -189,8 +189,8 @@ PRINT 'SQL: dos sesiones compitieron por una sola unidad.';
     $env:BANCO_SANGRE_TEST_ALMACEN_SQL = $env:ConnectionStrings__BancoSangre
     try {
         dotnet test TAHI_BancoSangre.Tests --configuration Release --no-build --no-restore `
-            --filter 'FullyQualifiedName~AlmacenSqlTemporalTests' --verbosity quiet
-        if ($LASTEXITCODE) { throw 'Falló la prueba de confirmación de Almacén con SQL temporal.' }
+            --filter 'FullyQualifiedName~AlmacenSqlTemporalTests|FullyQualifiedName~DonadoresSqlTemporalTests' --verbosity quiet
+        if ($LASTEXITCODE) { throw 'Fallaron las pruebas de persistencia con SQL temporal.' }
     } finally {
         Remove-Item Env:BANCO_SANGRE_TEST_ALMACEN_SQL -ErrorAction SilentlyContinue
     }
@@ -334,6 +334,10 @@ IF (SELECT COUNT(*) FROM inv.UnitBlock b JOIN inv.BloodUnit u ON u.BloodUnitId=b
 PRINT 'Verificado: incidencia idempotente y unidad bloqueada.';
 "@
     $inicioPeriodo = [DateTimeOffset]::UtcNow.AddMinutes(-1).ToString('o')
+    $desde = [Uri]::EscapeDataString($inicioPeriodo)
+    $hasta = [Uri]::EscapeDataString([DateTimeOffset]::UtcNow.AddHours(1).ToString('o'))
+    $rutaEstadisticas = "$uri/api/demo/donadores/estadisticas?desde=$desde&hasta=$hasta"
+    $estadisticasIniciales = Invoke-RestMethod $rutaEstadisticas
     $registro = Enviar 'donadores' @{ referencia = "Prueba-$sufijo"; nombre = $falso } 201
     $reintento = Enviar 'donadores' @{ referencia = "Prueba-$sufijo"; nombre = $falso } 200
     if ($registro.uid -ne $reintento.uid) { throw 'El UID no se conservó al reintentar.' }
@@ -354,10 +358,10 @@ PRINT 'Verificado: incidencia idempotente y unidad bloqueada.';
     if ($historial.eventos.Count -ne 3 -or $historial.eventos[0].detalle -notmatch 'Incidencia ficticia') {
         throw 'El historial no contiene los resultados esperados.'
     }
-    $desde = [Uri]::EscapeDataString($inicioPeriodo)
-    $hasta = [Uri]::EscapeDataString([DateTimeOffset]::UtcNow.AddMinutes(1).ToString('o'))
-    $estadisticas = Invoke-RestMethod "$uri/api/demo/donadores/estadisticas?desde=$desde&hasta=$hasta"
-    if ($estadisticas.donadoresUnicos -ne 1 -or $estadisticas.evaluaciones -ne 2 -or $estadisticas.donaciones -ne 1) {
+    $estadisticas = Invoke-RestMethod $rutaEstadisticas
+    if (($estadisticas.donadoresUnicos - $estadisticasIniciales.donadoresUnicos) -ne 1 -or
+        ($estadisticas.evaluaciones - $estadisticasIniciales.evaluaciones) -ne 2 -or
+        ($estadisticas.donaciones - $estadisticasIniciales.donaciones) -ne 1) {
         throw 'Las estadísticas no coinciden.'
     }
     'Verificados por HTTP y SQL: alta, reintento, conflicto, evaluación diferida, extracción incompleta, historial y estadísticas.'

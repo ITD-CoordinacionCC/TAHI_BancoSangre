@@ -9,6 +9,7 @@ export interface CuentaPersonal {
   roles: string[];
   capacidades: string[];
   tokenCsrf: string;
+  avisosInventario?: boolean;
 }
 
 type Sesion = CuentaPersonal | 'consultando' | 'anonima' | 'indisponible' | null;

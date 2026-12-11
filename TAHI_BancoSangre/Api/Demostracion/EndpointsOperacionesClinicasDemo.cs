@@ -36,7 +36,7 @@ internal static partial class EndpointsDemostracion
             HttpContext contexto, ISender sender, CancellationToken token) =>
         {
             if (!EsOperadorBanco(contexto)) return ModuloRequerido();
-            return ResponderOperacionDemo(await sender.Send(new ResolverDevolucionDemo(uid, datos.IdOperacion,
+            return ResponderOperacionDemo(await sender.Send(new ResolverDevolucion(uid, datos.IdOperacion,
                 datos.Disposicion, datos.Motivo, datos.Evidencia), token));
         });
     }

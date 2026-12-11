@@ -1,16 +1,19 @@
 <section aria-labelledby="titulo-donadores">
-  <div class="vista-cabecera"><h2 id="titulo-donadores">Donadores - demostración</h2>
-    <p>Solo para pruebas locales con datos ficticios. Los datos en memoria se pierden al detener la API.</p></div>
+  <div class="vista-cabecera"><h2 id="titulo-donadores">{{ personal ? 'Donadores' : 'Donadores - demostración' }}</h2>
+    @if (!personal) { <p>Solo para pruebas locales con datos ficticios.</p> }</div>
   @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (mensaje()) { <p class="aviso" role="status">{{ mensaje() }}</p> }
   @if (procesando()) { <p role="status">Procesando…</p> }
-  <h3>Registrar donador ficticio</h3>
+  @if (!personal || puede('gestion-donadores')) {
+  <h3>Registrar donador</h3>
   <form class="filtros" [formGroup]="registro" (ngSubmit)="guardar()">
-    <label>Referencia ficticia <input formControlName="referencia" maxlength="64" autocomplete="off" /></label>
-    <label>Nombre ficticio <input formControlName="nombre" maxlength="100" autocomplete="off" /></label>
+    <label>Referencia de registro <input formControlName="referencia" maxlength="64" autocomplete="off" /></label>
+    <label>Nombre completo <input formControlName="nombre" maxlength="100" autocomplete="off" /></label>
     <button type="submit" [disabled]="procesando()">Registrar</button>
   </form>
-  @if (registrado(); as donador) { <p role="status">Donador de prueba: {{ donador.nombre }}. UID: {{ donador.uid }}</p> }
-  <h3>Consultar historial ficticio</h3>
+  @if (registrado(); as donador) { <p role="status">Donador: {{ donador.nombre }}. UID: {{ donador.uid }}</p> }
+  }
+  <h3>Consultar historial</h3>
   <form class="filtros" [formGroup]="consulta" (ngSubmit)="consultar()">
     <label>UID del donador <input formControlName="uid" maxlength="36" autocomplete="off" /></label>
     <button type="submit" [disabled]="procesando()">Consultar</button>
@@ -19,10 +22,38 @@
     <p>{{ dato.donador.nombre }} - referencia {{ dato.donador.referencia }}</p>
     @if (dato.eventos.length === 0) { <p>No hay eventos registrados.</p> }
     @else { <div class="tabla-scroll" tabindex="0" role="region" aria-label="Historial del donador"><table>
-      <thead><tr><th>Fecha (UTC)</th><th>Evento</th><th>Detalle</th></tr></thead>
+      <thead><tr><th>Fecha (UTC)</th><th>Evento</th><th>Detalle</th>@if (personal) { <th>UID</th> }</tr></thead>
       <tbody>@for (evento of dato.eventos; track $index) {
-        <tr><td>{{ evento.fecha | date:'dd/MM/yyyy HH:mm':'UTC' }}</td><td>{{ evento.tipo }}</td><td>{{ evento.detalle }}</td></tr>
+        <tr><td>{{ evento.fecha | date:'dd/MM/yyyy HH:mm':'UTC' }}</td><td>{{ evento.tipo }}</td><td>{{ evento.detalle }}</td>@if (personal) { <td>{{ evento.uid ?? "—" }}</td> }</tr>
       }</tbody>
     </table></div> }
+  }
+  @if (puede('evaluar-donador')) {
+  <h3>Registrar evaluación</h3>
+  <form [formGroup]="evaluacion" (ngSubmit)="evaluar()">
+    <div class="filtros">
+      <label>UID del donador <input formControlName="donadorUid" maxlength="36" autocomplete="off" /></label>
+      <label>Decisión <select formControlName="decision"><option value="">Seleccionar decisión</option><option value="ELIGIBLE">Elegible</option><option value="DEFERRED">Diferida</option><option value="INELIGIBLE">No elegible</option></select></label>
+    </div>
+    <label>Motivo (obligatorio si es diferida o no elegible) <textarea formControlName="motivo" maxlength="500" rows="2"></textarea></label>
+    <p><button type="submit" [disabled]="procesando()">Registrar evaluación</button></p>
+  </form>
+  }
+  @if (puede('gestion-donadores')) {
+  <h3>Registrar extracción</h3>
+  <p>Indica una extracción ya terminada cuyo inicio sea posterior a la evaluación. Si una respuesta falla, consulta el historial antes de volver a enviarla.</p>
+  <form [formGroup]="extraccion" (ngSubmit)="extraer()">
+    <div class="filtros">
+      <label>UID del donador <input formControlName="donadorUid" maxlength="36" autocomplete="off" /></label>
+      <label>UID de evaluación <input formControlName="evaluacionUid" maxlength="36" autocomplete="off" /></label>
+      <label>Resultado <select formControlName="resultado"><option value="">Seleccionar resultado</option><option value="COMPLETED">Completada</option><option value="INCOMPLETE">Incompleta</option><option value="STOPPED">Detenida</option></select></label>
+      <label>Inicio (hora local) <input type="datetime-local" formControlName="inicio" step="1" /></label>
+      <label>Fin (hora local) <input type="datetime-local" formControlName="fin" step="1" /></label>
+      <label>Incidencia <input formControlName="incidencia" maxlength="500" /></label>
+      <label>Destino <input formControlName="destino" maxlength="500" /></label>
+    </div>
+    <p>Para una extracción incompleta o detenida, indica la incidencia y el destino.</p>
+    <button type="submit" [disabled]="procesando()">Registrar extracción</button>
+  </form>
   }
 </section>

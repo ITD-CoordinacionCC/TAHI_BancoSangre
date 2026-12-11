@@ -115,8 +115,39 @@ export interface ConsumoModulo { modulo: string; entregadas: number; devueltasRe
 export interface EntregaSuministro { folioEntrega: string; folioSolicitud: string; unidades: string[] }
 export interface ConciliacionInventario { operacionUid: string; ubicacionUid: string; faltantes: string[]; sobrantes: string[] }
 export interface IncidenciaConservacion { uid: string; equipoUid: string; tipo: string; descripcion: string; unidades: string[] }
+export interface LiberacionUrgente {
+  uid: string;
+  folioSolicitud: string;
+  estado: string;
+  motivo: string;
+  unidades: string[];
+  folioEntrega?: string | null;
+  versionReglas?: string | null;
+  unidadesConCrucePendiente?: string[] | null;
+}
+
+export interface DevolucionPersonal {
+  uid: string;
+  folioEntrega: string;
+  unidadUid: string;
+  estado: string;
+  motivo: string;
+  condicionObservada: string | null;
+  codigoResolucion?: string | null;
+  motivoResolucion?: string | null;
+}
+
+export interface ComponenteProcesado {
+  numero: string;
+  componente: string;
+  variante: string;
+  versionPolitica: string;
+  ubicacionUid: string;
+  caducidad: string;
+}
+
 export interface DonadorDemo { uid: string; referencia: string; nombre: string }
-export interface HistorialDonadorDemo { donador: DonadorDemo; eventos: { tipo: string; fecha: string; detalle: string }[] }
+export interface HistorialDonadorDemo { donador: DonadorDemo; eventos: { tipo: string; fecha: string; detalle: string; uid?: string | null; codigo?: string | null }[] }
 export interface PartidaAlmacen { clave: string; cantidad: number; unidadBase: string }
 export interface BorradorAlmacen { areaSolicitanteId: string; prioridad: 'NORMAL' | 'URGENTE'; partidas: PartidaAlmacen[] }
 export interface AcuseAlmacen { borradorId: string; estado: number | string; almacenId: string | null; folio: string | null }
@@ -217,6 +248,108 @@ export class BancoSangreApi {
   resolverUnidadIncidencia(incidencia: string, unidad: string, datos: { operacionUid: string; disposicion: string; evidencia: string }, csrf: string) {
     return this.http.post<void>(`/api/personal/inventario/incidencias-conservacion/${encodeURIComponent(incidencia)}/unidades/${encodeURIComponent(unidad)}/resolucion`, datos,
       { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  reporteDonadores(desde: string, hasta: string) {
+    return this.http.get<{ donadoresUnicos: number; evaluaciones: number; donaciones: number }>(
+      '/api/personal/reportes/donadores', { params: { desde, hasta } });
+  }
+
+  consultarDevolucion(uid: string) {
+    return this.http.get<DevolucionPersonal>(`/api/personal/devoluciones/${encodeURIComponent(uid)}`);
+  }
+
+  recibirDevolucion(uid: string, operacionUid: string, condicion: string, csrf: string) {
+    return this.http.post<{ uid: string; estado: string }>(`/api/personal/devoluciones/${encodeURIComponent(uid)}/recepcion`,
+      { operacionUid, condicion }, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  resolverDevolucion(uid: string, datos: { operacionUid: string; disposicion: string; motivo: string; evidencia: string | null }, csrf: string) {
+    return this.http.post<DevolucionPersonal>(`/api/personal/devoluciones/${encodeURIComponent(uid)}/resolucion`,
+      datos, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  solicitarLiberacionUrgente(folio: string, datos: { operacionUid: string; motivo: string; unidades: string[] }, csrf: string) {
+    return this.http.post<LiberacionUrgente>(`/api/personal/solicitudes/${encodeURIComponent(folio)}/liberaciones-anticipadas`,
+      datos, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  consultarLiberacionUrgente(uid: string) {
+    return this.http.get<LiberacionUrgente>(`/api/personal/liberaciones-anticipadas/${encodeURIComponent(uid)}`);
+  }
+
+  autorizarLiberacionUrgente(uid: string, csrf: string) {
+    return this.http.post<LiberacionUrgente>(`/api/personal/liberaciones-anticipadas/${encodeURIComponent(uid)}/autorizacion`,
+      null, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  seguirEvento(uid: string, datos: { hallazgos: string; acciones: string; pendiente: boolean; unidades: string[] }, csrf: string) {
+    return this.http.post<{ uid: string }>(`/api/personal/hemovigilancia/reportes/${encodeURIComponent(uid)}/seguimientos`,
+      datos, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  cerrarEvento(uid: string, resolucion: string, csrf: string) {
+    return this.http.post<void>(`/api/personal/hemovigilancia/reportes/${encodeURIComponent(uid)}/cierre`,
+      { resolucion }, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  ingresarUnidad(datos: ComponenteProcesado & { uid: string; donacionUid: string }, csrf: string) {
+    return this.http.post<UnidadInventario>('/api/personal/inventario/ingresos', datos, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  procesarComponente(uid: string, datos: ComponenteProcesado, csrf: string) {
+    return this.http.post<{ uid: string }>(`/api/personal/inventario/unidades/${encodeURIComponent(uid)}/componentes`,
+      datos, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  bloquearComponente(uid: string, codigo: string, motivo: string, csrf: string) {
+    return this.http.post<{ solicitudesAfectadas: string[] }>(`/api/personal/inventario/unidades/${encodeURIComponent(uid)}/bloqueos`,
+      { codigo, motivo }, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  registrarRevisionLiberacion(unidad: string, revision: string, datos: { resultadoAboUid: string; resultadoRhUid: string;
+    validaHasta: string; referencia: string }, csrf: string) {
+    return this.http.put<{ uid: string }>(`/api/personal/inventario/unidades/${encodeURIComponent(unidad)}/revisiones-liberacion/${encodeURIComponent(revision)}`,
+      datos, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  liberarComponente(uid: string, revisionUid: string, csrf: string) {
+    return this.http.post<void>(`/api/personal/inventario/unidades/${encodeURIComponent(uid)}/liberacion`,
+      { revisionUid }, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  registrarMuestra(datos: { uid: string; origen: string; origenUid?: string; folio?: string; tipo: string; fecha: string }, csrf: string) {
+    return this.http.post<{ uid: string }>('/api/personal/laboratorio/muestras', datos, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  registrarResultado(uid: string, datos: { prueba: string; resultado: string; valor: string | null; final: boolean;
+    sustituyeUid: string | null; motivo: string | null }, csrf: string) {
+    return this.http.post<{ uid: string }>(`/api/personal/laboratorio/muestras/${encodeURIComponent(uid)}/resultados`,
+      datos, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  registrarDonador(referencia: string, nombre: string, csrf: string) {
+    return this.http.post<DonadorDemo>('/api/personal/donadores', { referencia, nombre }, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  historialDonador(uid: string) {
+    return this.http.get<HistorialDonadorDemo>(`/api/personal/donadores/${encodeURIComponent(uid)}/historial`);
+  }
+
+  evaluarDonador(uid: string, decision: string, motivo: string | null, csrf: string) {
+    return this.http.post<{ evaluacionUid: string }>(`/api/personal/donadores/${encodeURIComponent(uid)}/evaluaciones`,
+      { decision, motivo }, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  registrarExtraccion(uid: string, datos: { evaluacionUid: string; resultado: string; inicio: string; fin: string;
+    incidencia: string | null; destino: string | null }, csrf: string) {
+    return this.http.post<{ extraccionUid: string }>(`/api/personal/donadores/${encodeURIComponent(uid)}/extracciones`,
+      datos, { headers: { 'X-BS-CSRF': csrf } });
+  }
+
+  registrarCruce(folio: string, unidad: string, uidMuestra: string, compatible: boolean, csrf: string) {
+    return this.http.post<void>(`/api/personal/solicitudes/${encodeURIComponent(folio)}/unidades/${encodeURIComponent(unidad)}/cruce`,
+      { uidMuestra, compatible }, { headers: { 'X-BS-CSRF': csrf } });
   }
 
   registrarDonadorDemo(referencia: string, nombre: string) {

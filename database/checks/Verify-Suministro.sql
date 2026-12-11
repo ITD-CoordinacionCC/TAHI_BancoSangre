@@ -51,8 +51,27 @@ IF EXISTS (SELECT 1 FROM req.Delivery WHERE SourceDeliveryUid = @comando)
     OR NOT EXISTS (SELECT 1 FROM req.vw_RequestBalance WHERE RequestUid = @solicitud AND Delivered = 0 AND Reserved = 0)
     THROW 51929, 'El rechazo del despacho debe conservar el saldo.', 1;
 EXEC req.ApplySupplyOperation 'CRUCE', @solicitud, @lista, @actor, @muestra, 1;
-EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor;
-EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor;
+BEGIN TRY
+    EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor, @protocolo = 'PRUEBA-V1';
+    THROW 51951, 'El cruce de demostración no puede respaldar una reserva con protocolo configurado.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51204 THROW;
+END CATCH;
+EXEC req.ApplySupplyOperation 'CRUCE', @solicitud, @lista, @actor, @muestra, 1, @protocolo = 'PRUEBA-V1';
+EXEC req.ApplySupplyOperation 'CRUCE', @solicitud, @lista, @actor, @muestra, 0, @protocolo = 'PRUEBA-V2';
+BEGIN TRY
+    EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor, @protocolo = 'PRUEBA-V1';
+    THROW 51952, 'Un cruce compatible anterior no sustituye el resultado incompatible más reciente.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51204 THROW;
+END CATCH;
+EXEC req.ApplySupplyOperation 'CRUCE', @solicitud, @lista, @actor, @muestra, 1, @protocolo = 'PRUEBA-V1';
+EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor, @protocolo = 'PRUEBA-V1';
+EXEC req.ApplySupplyOperation 'RESERVAR', @solicitud, @lista, @actor, @protocolo = 'PRUEBA-V1';
 IF (SELECT COUNT(*) FROM req.UnitReservation WHERE BloodUnitId = @unidadId AND Status = 'ACTIVE') <> 1
     THROW 51902, 'La reserva repetida creó duplicados.', 1;
 INSERT inv.UnitBlock (BloodUnitId, ReasonCode, Reason, BlockedAtUtc, BlockedByUid)
@@ -78,7 +97,7 @@ BEGIN CATCH
     IF ERROR_NUMBER() <> 51204 THROW;
 END CATCH;
 UPDATE don.Sample SET Status = 'COLLECTED' WHERE SampleUid = @muestra;
-EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion = @comando;
+EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion = @comando, @protocolo = 'PRUEBA-V1';
 EXEC req.ApplySupplyOperation 'ENTREGAR', @solicitud, @lista, @actor, @operacion = @comando;
 IF (SELECT COUNT(*) FROM req.Delivery WHERE SourceDeliveryUid = @comando) <> 1
     OR NOT EXISTS (SELECT 1 FROM req.vw_RequestBalance WHERE RequestUid = @solicitud AND Reserved = 0 AND Delivered = 1)
@@ -291,3 +310,98 @@ FROM req.HospitalRequestLine l JOIN req.HospitalRequest r ON r.HospitalRequestId
 JOIN @compiten c ON c.Origen = r.SourceRequestUid
 JOIN don.Sample m ON m.HospitalRequestId = r.HospitalRequestId;
 PRINT 'SQL: disponibilidad, reserva y entrega idempotentes, bloqueo, revisión transaccional y caducidad verificados.';
+
+DECLARE @origenUrgente uniqueidentifier = NEWID(), @solUrgente uniqueidentifier, @liberacion uniqueidentifier = NEWID(),
+    @operadorUrgente uniqueidentifier = NEWID(), @uidRetorno uniqueidentifier, @entregaUrgente uniqueidentifier,
+    @origenRetorno uniqueidentifier = NEWID(), @recepcionUrgente uniqueidentifier = NEWID(),
+    @resolucionUrgente uniqueidentifier = NEWID(), @muestraUrgente uniqueidentifier = NEWID();
+DECLARE @unidadUrgente uniqueidentifier = NEWID();
+DECLARE @listaUrgente nvarchar(max) = CONCAT(N'["', @unidadUrgente, N'"]');
+INSERT inv.BloodUnit (UnitUid, UnitNumber, ComponentCode, ProductVariantCode, PreservationPolicyId,
+    ABOGroup, RhD, BloodGroupVerifiedAtUtc, CollectedAtUtc, ExpiresAtUtc, Status, CurrentLocationId, CreatedByUid)
+VALUES (@unidadUrgente,'CHECK-URG','ERITROCITOS','CHECK-SUM',@politica,'O','POS',SYSUTCDATETIME(),
+    DATEADD(day,-1,SYSUTCDATETIME()),DATEADD(day,1,SYSUTCDATETIME()),'AVAILABLE',@ubicacion,@actor);
+EXEC req.RegisterSupplyRequest 'URGENCIAS', @origenUrgente, @paciente, NULL, 'ERITROCITOS', 1, 'URGENTE', NULL, 0x02, @actor;
+SELECT @solUrgente = RequestUid FROM req.HospitalRequest WHERE SourceRequestUid = @origenUrgente;
+EXEC req.RequestEarlyRelease @liberacion, @solUrgente, @actor, N'Prueba de urgencia', @listaUrgente, 'PRUEBA-URG';
+BEGIN TRY
+    EXEC req.IssueEarlyRelease @liberacion, @actor, 'PRUEBA-URG';
+    THROW 51953, 'El mismo actor solicitó y autorizó la liberación.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51262 THROW;
+END CATCH;
+BEGIN TRY
+    EXEC req.IssueEarlyReleaseDemo @liberacion, @operadorUrgente;
+    THROW 51954, 'La demostración autorizó una solicitud con otro protocolo.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51262 THROW;
+END CATCH;
+EXEC req.IssueEarlyRelease @liberacion, @operadorUrgente, 'PRUEBA-URG';
+EXEC req.IssueEarlyRelease @liberacion, @operadorUrgente, 'PRUEBA-URG';
+SELECT @entregaUrgente = d.DeliveryUid FROM req.EarlyReleaseRequest r JOIN req.Delivery d ON d.DeliveryId = r.DeliveryId
+WHERE r.RequestUid = @liberacion;
+EXEC req.RequestUnitReturn 'URGENCIAS', @entregaUrgente, @unidadUrgente, @origenRetorno, N'Retorno de prueba';
+SELECT @uidRetorno = ReturnRequestUid FROM req.ReturnRequest WHERE SourceReturnUid = @origenRetorno;
+EXEC req.ReceiveUnitReturn @uidRetorno, @recepcionUrgente, N'Condición de prueba', @operadorUrgente;
+BEGIN TRY
+    EXEC req.ResolveUnitReturn @uidRetorno, @resolucionUrgente, @actor, 'REINCORPORAR', N'Prueba', N'Evidencia', 'PRUEBA-DEV';
+    THROW 51955, 'La devolución reincorporó una unidad con cruce pendiente.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51232 THROW;
+END CATCH;
+INSERT don.Sample (SampleUid, HospitalRequestId, SampleTypeCode, CollectedAtUtc, Status)
+SELECT @muestraUrgente, HospitalRequestId, 'PRUEBA', SYSUTCDATETIME(), 'COLLECTED' FROM req.HospitalRequest WHERE RequestUid = @solUrgente;
+EXEC req.ApplySupplyOperation 'CRUCE', @solUrgente, @listaUrgente, @actor, @muestraUrgente, 0, @protocolo = 'PRUEBA-V1';
+EXEC req.ApplySupplyOperation 'CRUCE', @solUrgente, @listaUrgente, @actor, @muestraUrgente, 0, @protocolo = 'PRUEBA-V1';
+IF NOT EXISTS (SELECT 1 FROM req.EarlyReleaseRequest r JOIN req.EmergencyReleaseUnit u ON u.EmergencyReleaseId = r.EmergencyReleaseId
+    WHERE r.RequestUid = @liberacion AND u.CompatibilityPending = 0)
+    THROW 51956, 'El cruce posterior no cerró el pendiente.', 1;
+EXEC req.ResolveUnitReturn @uidRetorno, @resolucionUrgente, @actor, 'BAJA', N'Terminar prueba', NULL, 'PRUEBA-DEV';
+EXEC req.ResolveUnitReturn @uidRetorno, @resolucionUrgente, @actor, 'BAJA', N'Terminar prueba', NULL, 'PRUEBA-DEV';
+IF NOT EXISTS (SELECT 1 FROM req.ReturnRequest WHERE ReturnRequestUid = @uidRetorno AND Status = 'DISPOSED'
+    AND ResolutionProtocolVersion = 'PRUEBA-DEV' AND ResolvedByUid = @actor)
+    THROW 51957, 'La resolución no conservó el protocolo y el actor.', 1;
+PRINT 'SQL: liberación con dos actores, cruce posterior y resolución de devolución verificados.';
+
+DECLARE @unidadRevision uniqueidentifier = NEWID(), @revisionLiberacion uniqueidentifier = NEWID(), @idUnidadRevision bigint,
+    @idMuestraRevision bigint, @pruebaGrupo smallint, @pruebaFactor smallint, @grupoUid uniqueidentifier = NEWID(),
+    @factorUid uniqueidentifier = NEWID(), @vigenciaRevision datetime2(3) = DATEADD(hour,1,SYSUTCDATETIME());
+INSERT inv.BloodUnit (UnitUid, UnitNumber, ComponentCode, ProductVariantCode, PreservationPolicyId, CollectedAtUtc,
+    ExpiresAtUtc, Status, CurrentLocationId, CreatedByUid)
+VALUES (@unidadRevision,'CHECK-REV','ERITROCITOS','CHECK-SUM',@politica,DATEADD(day,-1,SYSUTCDATETIME()),
+    DATEADD(day,1,SYSUTCDATETIME()),'PENDING_TESTS',@ubicacion,@actor);
+SET @idUnidadRevision = SCOPE_IDENTITY();
+INSERT don.Sample (BloodUnitId, SampleTypeCode, CollectedAtUtc, Status) VALUES (@idUnidadRevision,'PRUEBA',DATEADD(hour,-2,SYSUTCDATETIME()),'COMPLETED');
+SET @idMuestraRevision = SCOPE_IDENTITY();
+INSERT cat.LaboratoryTestType (TestCode, DisplayName) VALUES ('CHECK-ABO', N'Grupo de prueba');
+SET @pruebaGrupo = SCOPE_IDENTITY();
+INSERT cat.LaboratoryTestType (TestCode, DisplayName) VALUES ('CHECK-RH', N'Factor de prueba');
+SET @pruebaFactor = SCOPE_IDENTITY();
+INSERT don.LaboratoryResult (ResultUid, SampleId, LaboratoryTestTypeId, ResultCode, IsFinal, RecordedAtUtc, RecordedByUid)
+VALUES (@grupoUid,@idMuestraRevision,@pruebaGrupo,'O',1,DATEADD(hour,-1,SYSUTCDATETIME()),@actor),
+       (@factorUid,@idMuestraRevision,@pruebaFactor,'POS',1,DATEADD(hour,-1,SYSUTCDATETIME()),@actor);
+BEGIN TRY
+    EXEC inv.RecordReleaseReview @unidadRevision,@revisionLiberacion,@actor,@factorUid,@grupoUid,@vigenciaRevision,N'REF','CHECK-REV','CHECK-ABO','CHECK-RH';
+    THROW 51958, 'Se aceptaron resultados de pruebas intercambiadas.', 1;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF ERROR_NUMBER() <> 51124 THROW;
+END CATCH;
+CREATE USER RevisionPrueba WITHOUT LOGIN;
+ALTER ROLE BancoSangreApplicationRole ADD MEMBER RevisionPrueba;
+EXECUTE AS USER = 'RevisionPrueba';
+EXEC inv.RecordReleaseReview @unidadRevision,@revisionLiberacion,@actor,@grupoUid,@factorUid,@vigenciaRevision,N'REF','CHECK-REV','CHECK-ABO','CHECK-RH';
+EXEC inv.RecordReleaseReview @unidadRevision,@revisionLiberacion,@actor,@grupoUid,@factorUid,@vigenciaRevision,N'REF','CHECK-REV','CHECK-ABO','CHECK-RH';
+REVERT;
+IF NOT EXISTS (SELECT 1 FROM inv.UnitReleaseReview rr JOIN inv.BloodUnit u ON u.BloodUnitId=rr.BloodUnitId
+    WHERE rr.ReviewUid=@revisionLiberacion AND rr.ApprovedUnitVersion=u.RowVersion AND u.Status='PENDING_TESTS'
+      AND u.ABOGroup='O' AND u.RhD='POS' AND rr.ReviewProtocolVersion='CHECK-REV')
+    THROW 51959, 'La revisión no conservó la versión o cambió indebidamente la disponibilidad.', 1;
+PRINT 'SQL: revisión firmada con resultados finales e idempotencia verificada.';

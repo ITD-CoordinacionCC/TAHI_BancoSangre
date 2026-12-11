@@ -22,10 +22,11 @@
 </header>
 <main class="marco">
   @let cuenta = sesion();
-  @if (esCuenta(cuenta) && (cuenta.capacidades.includes('consulta-inventario') || cuenta.capacidades.includes('trazabilidad') || cuenta.capacidades.includes('consultar-almacen') || cuenta.capacidades.includes('preparar-requisicion') || cuenta.capacidades.includes('confirmar-requisicion') || cuenta.capacidades.includes('reportes') || cuenta.capacidades.includes('despacho') || cuenta.capacidades.includes('operar-inventario') || cuenta.capacidades.includes('revision-clinica'))) {
+  @if (esCuenta(cuenta) && (cuenta.capacidades.includes('consulta-inventario') || cuenta.capacidades.includes('trazabilidad') || cuenta.capacidades.includes('consultar-almacen') || cuenta.capacidades.includes('preparar-requisicion') || cuenta.capacidades.includes('confirmar-requisicion') || cuenta.capacidades.includes('reportes') || cuenta.capacidades.includes('despacho') || cuenta.capacidades.includes('operar-inventario') || cuenta.capacidades.includes('revision-clinica') || cuenta.capacidades.includes('gestion-donadores') || cuenta.capacidades.includes('evaluar-donador') || cuenta.capacidades.includes('registrar-cruce') || cuenta.capacidades.includes('registrar-laboratorio') || cuenta.capacidades.includes('recibir-devoluciones') || cuenta.capacidades.includes('hemovigilancia') || cuenta.capacidades.includes('resolver-devoluciones') || cuenta.capacidades.includes('solicitar-liberacion-urgente') || cuenta.capacidades.includes('autorizar-liberacion-urgente') || cuenta.capacidades.includes('registrar-revision-liberacion'))) {
     <nav aria-label="Operaciones del personal">
       @if (cuenta.capacidades.includes('consulta-inventario')) {
         <a routerLink="/personal/inventario" routerLinkActive="activa" ariaCurrentWhenActive="page">Inventario</a>
+        <a routerLink="/personal/unidades-listas" routerLinkActive="activa" ariaCurrentWhenActive="page">Unidades listas</a>
         <a routerLink="/personal/caducidad" routerLinkActive="activa" ariaCurrentWhenActive="page">Caducidad</a>
         <a routerLink="/personal/refrigeracion" routerLinkActive="activa" ariaCurrentWhenActive="page">Refrigeración</a>
       }
@@ -42,11 +43,26 @@
       @if (cuenta.capacidades.includes('reportes')) {
         <a routerLink="/personal/reportes" routerLinkActive="activa" ariaCurrentWhenActive="page">Reportes</a>
       }
-      @if (cuenta.capacidades.includes('despacho')) {
+      @if (cuenta.capacidades.includes('registrar-laboratorio')) {
+        <a routerLink="/personal/laboratorio" routerLinkActive="activa" ariaCurrentWhenActive="page">Laboratorio</a>
+      }
+      @if (cuenta.capacidades.includes('gestion-donadores') || cuenta.capacidades.includes('evaluar-donador')) {
+        <a routerLink="/personal/donadores" routerLinkActive="activa" ariaCurrentWhenActive="page">Donadores</a>
+      }
+      @if (cuenta.capacidades.includes('despacho') || cuenta.capacidades.includes('registrar-cruce')) {
         <a routerLink="/personal/suministro" routerLinkActive="activa" ariaCurrentWhenActive="page">Suministro</a>
       }
       @if (cuenta.capacidades.includes('operar-inventario')) {
         <a routerLink="/personal/operacion-inventario" routerLinkActive="activa" ariaCurrentWhenActive="page">Operar inventario</a>
+      }
+      @if (cuenta.capacidades.includes('solicitar-liberacion-urgente') || cuenta.capacidades.includes('autorizar-liberacion-urgente')) {
+        <a routerLink="/personal/urgencias" routerLinkActive="activa" ariaCurrentWhenActive="page">Liberación anticipada</a>
+      }
+      @if (cuenta.capacidades.includes('recibir-devoluciones') || cuenta.capacidades.includes('resolver-devoluciones') || cuenta.capacidades.includes('hemovigilancia')) {
+        <a routerLink="/personal/operaciones-clinicas" routerLinkActive="activa" ariaCurrentWhenActive="page">Devoluciones y hemovigilancia</a>
+      }
+      @if (cuenta.capacidades.includes('operar-inventario') || cuenta.capacidades.includes('revision-clinica') || cuenta.capacidades.includes('registrar-revision-liberacion')) {
+        <a routerLink="/personal/procesamiento" routerLinkActive="activa" ariaCurrentWhenActive="page">Procesamiento de unidades</a>
       }
       @if (cuenta.capacidades.includes('operar-inventario') || cuenta.capacidades.includes('revision-clinica')) {
         <a routerLink="/personal/incidencias" routerLinkActive="activa" ariaCurrentWhenActive="page">Incidencias</a>

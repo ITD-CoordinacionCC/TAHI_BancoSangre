@@ -2,7 +2,7 @@
 
 ## Preparar la base de desarrollo
 
-Los scripts se aplican en orden numérico. Ejecuta `001_Create_BancoSangreDb.sql` al crear una base de desarrollo. Para una base que ya tiene el esquema inicial, aplica las migraciones pendientes hasta `021`. Si ya aplicaste hasta `019`, aplica `020_ControlOperativo.sql` y `021_RefrigeracionYSolicitudes.sql`. Con `sqlcmd`, usa `-b` para detener el proceso al primer error.
+Los scripts se aplican en orden numérico. Ejecuta `001_Create_BancoSangreDb.sql` al crear una base de desarrollo. Para una base que ya tiene el esquema inicial, aplica las migraciones pendientes hasta `024`. Si ya aplicaste hasta `023`, aplica `024_RevisionLiberacion.sql`. Con `sqlcmd`, usa `-b` para detener el proceso al primer error.
 
 Para Docker, configura `MSSQL_SA_PASSWORD` en una copia local de `.env.example` fuera del repositorio. Desde esta carpeta, inicia SQL Server y aplica los scripts. El paso `schema` corresponde a una base nueva.
 

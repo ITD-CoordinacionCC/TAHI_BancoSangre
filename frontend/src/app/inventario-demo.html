@@ -1,12 +1,16 @@
 <section aria-labelledby="titulo-inventario">
   <div class="vista-cabecera">
-    <h2 id="titulo-inventario">Inventario</h2>
-    @if (!personal) {
+    <h2 id="titulo-inventario">{{ unidadesListas ? "Unidades listas para urgencias" : "Inventario" }}</h2>
+    @if (avisosHabilitados()) {
       <p class="indicador" [attr.data-conectado]="conexion() === 'conectado'" role="status">
         {{ conexion() === 'conectado' ? 'Avisos conectados' : 'Avisos desconectados' }}
       </p>
     }
   </div>
+  @if (unidadesListas) {
+    @if (folio) { <p>Solicitud {{ folio }}</p> }
+    <p>Existencias vigentes para evaluación. Revisa el cruce antes de reservar.</p>
+  }
   <form class="filtros" [formGroup]="filtro" (ngSubmit)="consultar()">
     <label>
       Componente
@@ -17,6 +21,7 @@
         }
       </select>
     </label>
+    @if (!unidadesListas) {
     <label>
       Estado
       <select formControlName="estado">
@@ -26,7 +31,8 @@
         }
       </select>
     </label>
-    <button type="submit">Consultar inventario</button>
+    }
+    <button type="submit">{{ unidadesListas ? 'Actualizar disponibilidad' : 'Consultar inventario' }}</button>
   </form>
 
   @if (estado() === 'consultando') { <p role="status">Consultando inventario…</p> }
@@ -34,8 +40,10 @@
   @if (inventario(); as datos) {
     <dl class="metricas" aria-label="Conteo de unidades según los filtros aplicados">
       <div><dt>Disponibles</dt><dd>{{ datos.conteo.disponibles }}</dd></div>
+      @if (!unidadesListas) {
       <div><dt>Reservadas</dt><dd>{{ datos.conteo.reservadas }}</dd></div>
       <div><dt>Bloqueadas</dt><dd>{{ datos.conteo.bloqueadas }}</dd></div>
+      }
     </dl>
     @if (datos.unidades.length === 0) {
       <p role="status" class="aviso">No hay unidades para los filtros aplicados.</p>
@@ -43,7 +51,9 @@
       <div class="tabla-scroll" tabindex="0" role="region" aria-label="Unidades de inventario">
         <table>
           <thead>
-            <tr><th scope="col">Unidad UID</th><th scope="col">Componente</th><th scope="col">Estado</th><th scope="col">Ubicación</th><th scope="col">Caducidad (UTC)</th></tr>
+            <tr><th scope="col">Unidad UID</th><th scope="col">Componente</th><th scope="col">Estado</th><th scope="col">Ubicación</th><th scope="col">Caducidad (UTC)</th>
+              @if (unidadesListas) { <th scope="col">Grupo y Rh</th> }
+              @if (unidadesListas && (puedeAbrirSuministro() || puedeSolicitarLiberacionUrgente())) { <th scope="col">Suministro</th> }</tr>
           </thead>
           <tbody>
             @for (unidad of datos.unidades; track unidad.uid) {
@@ -53,6 +63,17 @@
                 <td><span class="estado-unidad" [attr.data-estado]="unidad.estado">{{ nombreEstado(unidad.estado) }}</span></td>
                 <td>{{ unidad.ubicacion ?? '—' }}</td>
                 <td>{{ (unidad.caducidad | date:'dd/MM/yyyy HH:mm':'UTC') ?? '—' }}</td>
+                @if (unidadesListas) { <td>{{ unidad.grupo ?? '—' }} {{ unidad.rh ?? '' }}</td> }
+                @if (unidadesListas && (puedeAbrirSuministro() || puedeSolicitarLiberacionUrgente())) {
+                  <td>
+                    @if (puedeAbrirSuministro()) {
+                      <a routerLink="/personal/suministro" [queryParams]="{ folio, unidad: unidad.uid }">Abrir unidad</a>
+                    }
+                    @if (puedeSolicitarLiberacionUrgente()) {
+                      <a routerLink="/personal/urgencias" [queryParams]="{ folio, unidad: unidad.uid }">Solicitar liberación anticipada</a>
+                    }
+                  </td>
+                }
               </tr>
             }
           </tbody>

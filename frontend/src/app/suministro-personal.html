@@ -3,6 +3,21 @@
     <p>Administra reservas y registra entregas de unidades.</p></div>
   @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
   @if (mensaje()) { <p class="aviso" role="status">{{ mensaje() }}</p> }
+  @if (puede('registrar-cruce')) {
+    <h3>Registrar resultado de cruce</h3>
+    <form class="filtros" [formGroup]="cruce" (ngSubmit)="registrarCruce()">
+      <label>Folio <input formControlName="folio" maxlength="80" /></label>
+      <label>Unidad UID <input formControlName="unidad" maxlength="36" /></label>
+      <label>Muestra UID <input formControlName="muestra" maxlength="36" /></label>
+      <label>Resultado <select formControlName="resultado">
+        <option value="">Selecciona el resultado</option>
+        <option value="compatible">Compatible</option>
+        <option value="incompatible">Incompatible</option>
+      </select></label>
+      <button type="submit" [disabled]="procesando()">Registrar cruce</button>
+    </form>
+  }
+  @if (puede('despacho')) {
   <h3>Reserva de unidad</h3>
   <form class="filtros" [formGroup]="reserva" (ngSubmit)="cambiarReserva('reservar')">
     <label>Folio de solicitud <input formControlName="folio" maxlength="80" autocomplete="off" /></label>
@@ -27,5 +42,6 @@
     <dl class="metricas"><div><dt>Folio de entrega</dt><dd>{{ dato.folioEntrega }}</dd></div>
       <div><dt>Solicitud</dt><dd>{{ dato.folioSolicitud }}</dd></div></dl>
     <p>Unidades entregadas:</p><ul>@for (unidad of dato.unidades; track unidad) { <li>{{ unidad }}</li> }</ul>
+  }
   }
 </section>

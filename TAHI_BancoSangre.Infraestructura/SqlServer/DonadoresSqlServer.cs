@@ -63,7 +63,7 @@ public sealed class DonadoresSqlServer(string primaria, Guid operador) : IDonado
             SELECT RegistrationReference, GivenNames FROM don.Donor
             WHERE DonorUid = @uid AND RegistrationReference IS NOT NULL;
 
-            SELECT Tipo, Fecha, Codigo, Detalle
+            SELECT Tipo, Fecha, Codigo, Detalle, EventoUid
             FROM (
                 SELECT N'Evaluación' AS Tipo, e.EvaluatedAtUtc AS Fecha, e.Decision AS Codigo,
                     e.DecisionReason AS Detalle, e.EvaluationUid AS EventoUid
@@ -102,7 +102,11 @@ public sealed class DonadoresSqlServer(string primaria, Guid operador) : IDonado
                 detalle += $": {resultado.GetString(3)}";
             }
 
-            eventos.Add(new EventoDonador(resultado.GetString(0), fecha, detalle));
+            eventos.Add(new EventoDonador(resultado.GetString(0), fecha, detalle)
+            {
+                Uid = resultado.GetGuid(4),
+                Codigo = resultado.GetString(2)
+            });
         }
 
         return new HistorialDonador(donador, eventos.AsReadOnly());

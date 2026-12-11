@@ -11,9 +11,9 @@ using TAHI_BancoSangre.Aplicacion.Suministro;
 
 namespace TAHI_BancoSangre.Api.Integracion;
 
-internal static class EndpointsPersonal
+internal static partial class EndpointsPersonal
 {
-    internal static void MapearOperacionesPersonal(this WebApplication app, bool almacen)
+    internal static void MapearOperacionesPersonal(this WebApplication app, bool almacen, string? protocoloDevolucion = null, bool liberacionUrgente = false, bool revisionLiberacion = false)
     {
         var rutas = app.MapGroup("/api/personal").RequireAuthorization(SesionPersonalSeg.Cookie)
             .RequireRateLimiting(SesionPersonalSeg.Limite);
@@ -21,6 +21,7 @@ internal static class EndpointsPersonal
         rutas.AddEndpointFilter(async (contexto, siguiente) =>
         {
             var http = contexto.HttpContext;
+            http.Response.Headers.CacheControl = "no-store";
             var ruta = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
             var actor = PermisosPersonal.Actor(http.User);
             IResult? error = null;
@@ -142,6 +143,11 @@ internal static class EndpointsPersonal
         rutas.MapGet("/reportes/demanda", async (DateTimeOffset desde, DateTimeOffset hasta, ISender sender, CancellationToken token) =>
             Results.Ok(await sender.Send(new ConsultarDemanda(desde, hasta), token))).RequireAuthorization(PermisosPersonal.Reportes);
 
+        MapearDonadores(rutas);
+        MapearLaboratorio(rutas);
+        MapearDevolucionesYHemovigilancia(rutas, protocoloDevolucion);
+        if (liberacionUrgente) MapearLiberacionUrgente(rutas);
+        MapearProcesamiento(rutas, revisionLiberacion);
         if (almacen) MapearAlmacen(rutas);
     }
 

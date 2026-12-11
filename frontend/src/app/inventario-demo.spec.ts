@@ -38,16 +38,33 @@ describe('Avisos de inventario de prueba', () => {
     vi.useRealTimers();
   });
 
-  it('consulta con sesión de personal y conserva el WebSocket solo para la demostración', () => {
+  it('consulta con sesión de personal sin conectar si los avisos están deshabilitados', () => {
     TestBed.overrideProvider(ActivatedRoute, { useValue: { snapshot: { data: { personal: true } } } });
     const fixture = TestBed.createComponent(InventarioDemo);
     const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/personal/sesion').flush({ roles: [], capacidades: ['consulta-inventario'], tokenCsrf: 'prueba', avisosInventario: false });
     http.expectOne('/api/personal/inventario').flush({
       conteo: { disponibles: 0, reservadas: 0, bloqueadas: 0 }, unidades: [],
     });
     fixture.detectChanges();
     expect(sockets).toHaveLength(0);
     expect(fixture.nativeElement.textContent).toContain('No hay unidades para los filtros aplicados');
+    fixture.destroy();
+  });
+
+  it('recarga el inventario autenticado tras recibir un aviso habilitado', () => {
+    TestBed.overrideProvider(ActivatedRoute, { useValue: { snapshot: { data: { personal: true } } } });
+    const fixture = TestBed.createComponent(InventarioDemo);
+    const http = TestBed.inject(HttpTestingController);
+    const inventario = { conteo: { disponibles: 0, reservadas: 0, bloqueadas: 0 }, unidades: [] };
+    http.expectOne('/api/personal/sesion').flush({ roles: [], capacidades: ['consulta-inventario'], tokenCsrf: 'prueba', avisosInventario: true });
+    http.expectOne('/api/personal/inventario').flush(inventario);
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(sockets).toHaveLength(1);
+    sockets[0].onmessage?.({ data: '{"tipo":"inventario.actualizado"}' });
+    vi.advanceTimersByTime(350);
+    http.expectOne('/api/personal/inventario').flush(inventario);
     fixture.destroy();
   });
 

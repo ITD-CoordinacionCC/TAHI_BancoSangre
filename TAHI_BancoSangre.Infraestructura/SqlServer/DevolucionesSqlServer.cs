@@ -46,17 +46,18 @@ public sealed class DevolucionesSqlServer(string primaria, Guid operador) : IDev
         catch (SqlException error) when (error.Number is 51230 or 51231 or 51232) { throw Traducir(error.Number); }
     }
 
-    public async Task<Registro<DetalleDevolucion>> ResolverDemoAsync(Guid devolucion, Guid operacion, string disposicion,
-        string motivo, string? evidencia, CancellationToken token)
+    public async Task<Registro<DetalleDevolucion>> ResolverAsync(Guid devolucion, Guid operacion, string disposicion,
+        string motivo, string? evidencia, string? protocolo, CancellationToken token)
     {
         await using var conexion = new SqlConnection(primaria);
-        await using var cmd = new SqlCommand("req.ResolveUnitReturnDemo", conexion) { CommandType = CommandType.StoredProcedure };
+        await using var cmd = new SqlCommand(protocolo is null ? "req.ResolveUnitReturnDemo" : "req.ResolveUnitReturn", conexion) { CommandType = CommandType.StoredProcedure };
         cmd.Parameters.Add("@uid", SqlDbType.UniqueIdentifier).Value = devolucion;
         cmd.Parameters.Add("@operacion", SqlDbType.UniqueIdentifier).Value = operacion;
         cmd.Parameters.Add("@operador", SqlDbType.UniqueIdentifier).Value = operador;
         cmd.Parameters.Add("@decision", SqlDbType.VarChar, 24).Value = disposicion;
         cmd.Parameters.Add("@motivo", SqlDbType.NVarChar, 500).Value = motivo;
         cmd.Parameters.Add("@evidencia", SqlDbType.NVarChar, 500).Value = (object?)evidencia ?? DBNull.Value;
+        if (protocolo is not null) cmd.Parameters.Add("@protocolo", SqlDbType.VarChar, 40).Value = protocolo;
         int codigo;
         try
         {

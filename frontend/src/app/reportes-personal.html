@@ -8,6 +8,10 @@
   @if (cargando()) { <p role="status">Consultando reportes…</p> }
   @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
   @if (resultado(); as datos) {
+    <h3>Actividad de donadores</h3>
+    <dl><dt>Donadores únicos</dt><dd>{{ datos.donadores.donadoresUnicos }}</dd>
+      <dt>Evaluaciones</dt><dd>{{ datos.donadores.evaluaciones }}</dd>
+      <dt>Donaciones</dt><dd>{{ datos.donadores.donaciones }}</dd></dl>
     <h3>Demanda por componente</h3>
     @if (datos.demanda.length === 0) { <p>No hay datos de demanda para el periodo.</p> }
     @else { <div class="tabla-scroll" tabindex="0" role="region" aria-label="Demanda por componente"><table>

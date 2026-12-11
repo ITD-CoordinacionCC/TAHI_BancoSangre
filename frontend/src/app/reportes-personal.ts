@@ -17,7 +17,7 @@ export class ReportesPersonal {
   });
   protected readonly cargando = signal(false);
   protected readonly error = signal('');
-  protected readonly resultado = signal<{ demanda: DemandaComponente[]; consumo: ConsumoModulo[] } | null>(null);
+  protected readonly resultado = signal<{ demanda: DemandaComponente[]; consumo: ConsumoModulo[]; donadores: { donadoresUnicos: number; evaluaciones: number; donaciones: number } } | null>(null);
   protected consultar(): void {
     if (this.cargando()) return;
     this.error.set(''); this.resultado.set(null);
@@ -28,7 +28,8 @@ export class ReportesPersonal {
     }
     this.cargando.set(true);
     forkJoin({ demanda: this.api.reporteDemanda(desde.toISOString(), hasta.toISOString()),
-      consumo: this.api.reporteConsumo(desde.toISOString(), hasta.toISOString()) }).pipe(takeUntilDestroyed(this.vida)).subscribe({
+      consumo: this.api.reporteConsumo(desde.toISOString(), hasta.toISOString()),
+      donadores: this.api.reporteDonadores(desde.toISOString(), hasta.toISOString()) }).pipe(takeUntilDestroyed(this.vida)).subscribe({
         next: datos => { this.cargando.set(false); this.resultado.set(datos); },
         error: (error: unknown) => {
           this.cargando.set(false);

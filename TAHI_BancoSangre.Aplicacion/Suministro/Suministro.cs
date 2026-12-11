@@ -68,7 +68,7 @@ public sealed class SuministroHandler(ISuministro suministro) :
     {
         token.ThrowIfCancellationRequested();
         var resultado = new ResultadoCruce(Entrada.Uid(request.UidMuestra, "uidMuestra"),
-            request.Compatible ?? throw new EntradaInvalida("compatible", "Indica el resultado del cruce simulado."),
+            request.Compatible ?? throw new EntradaInvalida("compatible", "Indica el resultado del cruce."),
             Entrada.Texto(request.Responsable, "responsable"));
         return suministro.RegistrarCruceAsync(Entrada.Texto(request.Folio, "folio"),
             Entrada.Uid(request.UnidadUid, "unidadUid"), resultado, token);

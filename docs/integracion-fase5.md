@@ -46,7 +46,7 @@ Habilita `Seguridad__Personal__Habilitada=true` y configura `Seguridad__Url`, `S
 
 Registra en SEG el cliente confidencial del módulo BS y las URIs exactas `/signin-oidc` y `/signout-callback-oidc` en ese mismo origen. Sirve Angular en el mismo origen público que la API y encamina ambas rutas de retorno al backend. El proxy Angular de desarrollo ya las encamina.
 
-Si un proxy autorizado termina HTTPS, conserva el encabezado `Host` original y configura su IP en `Seguridad__ProxyConfiable`. La API usa `X-Forwarded-For` y `X-Forwarded-Proto` solo desde ese proxy. Para el inventario autenticado, Angular usa la capacidad `consulta-inventario` y consulta `/api/personal/inventario`. El canal WebSocket de la demostración queda fuera de ese recorrido.
+Si un proxy autorizado termina HTTPS, conserva el encabezado `Host` original y configura su IP en `Seguridad__ProxyConfiable`. La API usa `X-Forwarded-For` y `X-Forwarded-Proto` solo desde ese proxy. Para el inventario autenticado, Angular usa la capacidad `consulta-inventario` y consulta `/api/personal/inventario`. Cuando la API y el servicio Avisos comparten servidor, configura la misma clave con `Avisos__Clave` en ambos procesos y un origen público HTTPS exacto con `Avisos__Origen` en Avisos. Mantén el endpoint de revisión de inventario y el proceso Avisos en loopback. El proxy publica únicamente `/ws/inventario` con soporte de WebSocket. Angular recibe un aviso de cambio y vuelve a consultar inventario con la sesión y sus permisos.
 
 El workflow de Angular genera el artefacto `tahi-bancosangre-angular` con el contenido de `frontend/dist/banco-sangre-web/browser/`. Publica esos archivos en la raíz del mismo origen HTTPS que la API. El servidor debe devolver `index.html` para las rutas de la SPA, como `/personal/solicitudes`, y encaminar `/api/*`, `/signin-oidc` y `/signout-callback-oidc` a .NET antes de aplicar esa regla. El archivo `proxy.conf.json` se usa con `ng serve` en desarrollo.
 
@@ -74,7 +74,11 @@ Para probar las rutas bajo `/api/personal`, activa `Seguridad__Personal__Operaci
 
 Las capacidades de la sesión reflejan las operaciones disponibles para los roles de Banco de Sangre presentes. Almacén requiere habilitar su cliente para que sus rutas estén disponibles. Las combinaciones de roles acumulan permisos. La matriz hospitalaria requiere aprobación de los responsables del módulo.
 
-Para el entorno compartido usa `Seguridad__Personal__OperacionesHabilitadas=true` y registra la matriz aprobada mediante entradas como `Seguridad__Personal__Permisos__reportes__0=BS_ADMIN`. Las operaciones sin asignación devuelven `403`. El arranque requiere una matriz con al menos un permiso autorizado y rechaza claves o roles desconocidos. Las demás claves son `consulta-inventario`, `trazabilidad`, `revision-clinica`, `operar-inventario`, `despacho`, `consultar-almacen`, `preparar-requisicion` y `confirmar-requisicion`.
+Para el entorno compartido usa `Seguridad__Personal__OperacionesHabilitadas=true` y registra la matriz aprobada mediante entradas como `Seguridad__Personal__Permisos__reportes__0=BS_ADMIN`. Las operaciones sin asignación devuelven `403`. El arranque requiere una matriz con al menos un permiso autorizado y rechaza claves o roles desconocidos. Las demás claves son `consulta-inventario`, `trazabilidad`, `revision-clinica`, `operar-inventario`, `despacho`, `consultar-almacen`, `preparar-requisicion` `confirmar-requisicion`, `gestion-donadores`, `evaluar-donador`, `registrar-laboratorio`, `registrar-cruce`, `recibir-devoluciones` y `hemovigilancia`.
+
+La matriz de laboratorio asigna gestión de donadores y registro de laboratorio a `BS_PERSONAL_BANCO`, evaluación y cruce a `BS_MEDICO`, y estadísticas a `BS_ADMIN`. En el entorno compartido cada capacidad requiere asignación explícita. Las escrituras usan la cuenta del personal autenticado como actor de SQL.
+
+Aplica la migración `022_ProtocoloCruce.sql` antes de habilitar `Suministro__ProtocoloCruce` con la versión aprobada por el responsable clínico. En el entorno compartido las capacidades `registrar-cruce` y `despacho` requieren esta configuración. La reserva y el despacho ordinario comprueban la versión del último cruce y la vigencia de la unidad, y el vínculo y estado de la muestra. La liberación anticipada mantiene su configuración de demostración.
 
 ## Avance de Almacén
 
@@ -90,7 +94,7 @@ La prueba SQL temporal usa respuestas HTTP simuladas para verificar el reintento
 
 ## Demostración de urgencias y devoluciones
 
-El equipo utiliza las reglas ficticias `DEMO-F5-1` para verificar el backend. Las rutas requieren `Development`, una conexión a SQL Server, la migración `019` y `Demostracion__OperacionesClinicas=true`. Configura `Demostracion__MedicoUrgenciasUid` con un UUID ficticio distinto de `Persistencia__OperadorDemoUid`. La API solo acepta estas rutas por loopback. El contrato hospitalario `/api/v1` conserva sus reglas de despacho.
+El equipo utiliza las reglas ficticias `DEMO-F5-1` para verificar el backend. Las rutas requieren `Development`, una conexión a SQL Server, las migraciones hasta `024` y `Demostracion__OperacionesClinicas=true`. Configura `Demostracion__MedicoUrgenciasUid` con un UUID ficticio distinto de `Persistencia__OperadorDemoUid`. La API solo acepta estas rutas por loopback. El contrato hospitalario `/api/v1` conserva sus reglas de despacho.
 
 | Operación | Identidad de demostración | Datos y efecto |
 | --- | --- | --- |
@@ -105,9 +109,15 @@ La resolución requiere una devolución físicamente recibida en revisión. `REI
 
 El recorrido `database/checks/Verify-Fase4.ps1` verifica la restricción de actores, los reintentos, las tres disposiciones y el historial cuando una unidad reincorporada vuelve a entregarse. Se ejecuta sobre una base temporal con datos ficticios.
 
+### Operaciones clínicas autenticadas
+
+Aplica `023_OperacionesClinicas.sql`. Habilita `Suministro__ProtocoloUrgencias` y `Suministro__ProtocoloDevolucion` con las versiones aprobadas para el entorno. La matriz SEG debe asignar `solicitar-liberacion-urgente`, `autorizar-liberacion-urgente` y `resolver-devoluciones` a los responsables correspondientes. El solicitante y el autorizante de la misma liberación deben ser personas distintas. El cruce posterior se registra desde Suministro con el folio y el UID de unidad ya despachada.
+
+Para registrar una revisión de liberación desde Procesamiento, aplica `024_RevisionLiberacion.sql` y configura `Suministro__ProtocoloRevisionLiberacion`, `Suministro__CodigoPruebaAbo` y `Suministro__CodigoPruebaRh`. Asigna `registrar-revision-liberacion` en la matriz SEG al personal autorizado a documentar la revisión clínica. La operación vincula la referencia aprobada, los resultados finales de la unidad y la vigencia. La liberación sigue siendo una operación posterior.
+
 ## Entregas que quedan para el equipo
 
 | Responsable | Alcance y criterio de entrega |
 | --- | --- |
 | Integrante 2 | Conectar los clientes de Almacén con la API real para CU-39 y CU-42. Verificar credenciales del servicio, acuse, folio y reintentos con el equipo de Almacén. |
-| Integrante 3 | Entrega anticipada y resolución de devoluciones verificables en desarrollo. El uso hospitalario requeriría revisión clínica y un protocolo aprobado. |
+| Integrante 3 | Confirmar los protocolos y permisos SEG, y comprobar ambos flujos en el servidor compartido. |
