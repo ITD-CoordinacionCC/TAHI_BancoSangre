@@ -1,7 +1,8 @@
 <section aria-labelledby="titulo-donadores">
   <div class="vista-cabecera"><h2 id="titulo-donadores">Donadores - demostración</h2>
-    <p>Solo para pruebas locales con datos ficticios. Los datos en memoria se pierden al detener la API.</p></div>
+    <p>Solo para pruebas locales con datos ficticios. La persistencia depende de la configuración de la API.</p></div>
   @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (mensaje()) { <p class="aviso" role="status">{{ mensaje() }}</p> }
   @if (procesando()) { <p role="status">Procesando…</p> }
   <h3>Registrar donador ficticio</h3>
   <form class="filtros" [formGroup]="registro" (ngSubmit)="guardar()">
@@ -25,4 +26,57 @@
       }</tbody>
     </table></div> }
   }
+  <h3>Evaluar donador ficticio</h3>
+  <p>Registra la decisión de prueba. La extracción requiere la evaluación elegible más reciente.</p>
+  <form [formGroup]="evaluacion" (ngSubmit)="evaluar()">
+    <div class="filtros">
+      <label>UID del donador <input formControlName="donadorUid" maxlength="36" autocomplete="off" /></label>
+      <label>Decisión <select formControlName="decision"><option value="ELIGIBLE">Elegible</option><option value="DEFERRED">Diferida</option><option value="INELIGIBLE">No elegible</option></select></label>
+    </div>
+    <label>Motivo (obligatorio si es diferida o no elegible) <textarea formControlName="motivo" maxlength="500" rows="2"></textarea></label>
+    <p><button type="submit" [disabled]="procesando()">Registrar evaluación</button></p>
+  </form>
+  <h3>Registrar extracción ficticia</h3>
+  <p>Indica una extracción ya terminada cuyo inicio sea posterior a la evaluación. Si una respuesta falla, consulta el historial antes de volver a enviarla.</p>
+  @if (error()) { <p class="aviso-error">{{ error() }}</p> }
+  @if (mensaje()) { <p class="aviso">{{ mensaje() }}</p> }
+  <form [formGroup]="extraccion" (ngSubmit)="extraer()">
+    <div class="filtros">
+      <label>UID del donador <input formControlName="donadorUid" maxlength="36" autocomplete="off" /></label>
+      <label>UID de evaluación <input formControlName="evaluacionUid" maxlength="36" autocomplete="off" /></label>
+      <label>Resultado <select formControlName="resultado"><option value="COMPLETED">Completada</option><option value="INCOMPLETE">Incompleta</option><option value="STOPPED">Detenida</option></select></label>
+      <label>Inicio (hora local) <input type="datetime-local" formControlName="inicio" step="1" /></label>
+      <label>Fin (hora local) <input type="datetime-local" formControlName="fin" step="1" /></label>
+      <label>Incidencia <input formControlName="incidencia" maxlength="500" /></label>
+      <label>Destino <input formControlName="destino" maxlength="500" /></label>
+    </div>
+    <p>Para una extracción incompleta o detenida, indica la incidencia y el destino.</p>
+    <button type="submit" [disabled]="procesando()">Registrar extracción</button>
+  </form>
+  <h3>Registrar muestra ficticia</h3>
+  <p>La muestra queda vinculada a la donación de prueba. El UID se genera automáticamente.</p>
+  <form [formGroup]="muestra" (ngSubmit)="guardarMuestra()">
+    <div class="filtros">
+      <label>UID de donación <input formControlName="donacionUid" maxlength="36" autocomplete="off" /></label>
+      <label>UID de muestra <input formControlName="muestraUid" maxlength="36" autocomplete="off" /></label>
+      <label>Recolección (hora local) <input type="datetime-local" formControlName="fecha" step="1" /></label>
+    </div>
+    <button type="submit" [disabled]="procesando()">Registrar muestra</button>
+  </form>
+  <h3>Registrar resultado ficticio de laboratorio</h3>
+  <p>Para grupo ABO y Rh registra cada prueba por separado usando los códigos habilitados en el catálogo. Este resultado no verifica el grupo de una unidad ni la deja disponible.</p>
+  <form [formGroup]="resultado" (ngSubmit)="guardarResultado()">
+    <div class="filtros">
+      <label>UID de muestra <input formControlName="muestraUid" maxlength="36" autocomplete="off" /></label>
+      <label>Código de prueba <input formControlName="prueba" maxlength="40" autocomplete="off" placeholder="Código del catálogo" (input)="resultado.controls.resultado.setValue('')" /></label>
+      @if (resultado.controls.prueba.value.toUpperCase() === 'DEMO_ABO') {
+        <label>Grupo ABO ficticio <select formControlName="resultado"><option value="">Selecciona un grupo</option><option value="O">O</option><option value="A">A</option><option value="B">B</option><option value="AB">AB</option></select></label>
+      } @else if (resultado.controls.prueba.value.toUpperCase() === 'DEMO_RH') {
+        <label>Factor Rh ficticio <select formControlName="resultado"><option value="">Selecciona un factor</option><option value="POS">Positivo</option><option value="NEG">Negativo</option></select></label>
+      } @else {
+        <label>Resultado <input formControlName="resultado" maxlength="40" autocomplete="off" placeholder="Código de resultado" /></label>
+      }
+    </div>
+    <button type="submit" [disabled]="procesando()">Registrar resultado</button>
+  </form>
 </section>

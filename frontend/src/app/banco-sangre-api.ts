@@ -227,6 +227,26 @@ export class BancoSangreApi {
     return this.http.get<HistorialDonadorDemo>(`/api/demo/donadores/${encodeURIComponent(uid)}/historial`);
   }
 
+  evaluarDonadorDemo(uid: string, decision: string, motivo: string | null) {
+    return this.http.post<{ evaluacionUid: string }>(`/api/demo/donadores/${encodeURIComponent(uid)}/evaluaciones`, { decision, motivo });
+  }
+
+  registrarExtraccionDemo(uid: string, datos: { evaluacionUid: string; resultado: string; inicio: string; fin: string; incidencia: string | null; destino: string | null }) {
+    return this.http.post<{ extraccionUid: string }>(`/api/demo/donadores/${encodeURIComponent(uid)}/extracciones`, datos);
+  }
+
+  registrarMuestraDemo(uid: string, donacionUid: string, fecha: string) {
+    return this.http.post<{ uid: string }>('/api/demo/laboratorio/muestras',
+      { uid, origen: 'donacion', origenUid: donacionUid, tipo: 'DEMO', fecha },
+      { headers: { 'X-Servicio-Simulado': 'banco-sangre' } });
+  }
+
+  registrarResultadoDemo(uid: string, prueba: string, resultado: string) {
+    return this.http.post<{ uid: string }>(`/api/demo/laboratorio/muestras/${encodeURIComponent(uid)}/resultados`,
+      { prueba, resultado, valor: null, final: true, sustituyeUid: null, motivo: null },
+      { headers: { 'X-Servicio-Simulado': 'banco-sangre' } });
+  }
+
   guardarBorradorAlmacen(uid: string, borrador: BorradorAlmacen, csrf: string) {
     return this.http.put<{ borradorId: string }>(`/api/personal/almacen/borradores/${encodeURIComponent(uid)}`, borrador,
       { headers: { 'X-BS-CSRF': csrf } });

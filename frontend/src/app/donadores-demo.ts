@@ -13,10 +13,35 @@ export class DonadoresDemo {
   protected readonly registro = new FormGroup({ referencia: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(64)] }),
     nombre: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(100)] }) });
   protected readonly consulta = new FormGroup({ uid: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(UID)] }) });
+  protected readonly evaluacion = new FormGroup({
+    donadorUid: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(UID)] }),
+    decision: new FormControl('ELIGIBLE', { nonNullable: true }),
+    motivo: new FormControl('', { nonNullable: true, validators: Validators.maxLength(500) }),
+  });
+  protected readonly extraccion = new FormGroup({
+    donadorUid: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(UID)] }),
+    evaluacionUid: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(UID)] }),
+    resultado: new FormControl('COMPLETED', { nonNullable: true }),
+    inicio: new FormControl('', { nonNullable: true, validators: Validators.required }),
+    fin: new FormControl('', { nonNullable: true, validators: Validators.required }),
+    incidencia: new FormControl('', { nonNullable: true, validators: Validators.maxLength(500) }),
+    destino: new FormControl('', { nonNullable: true, validators: Validators.maxLength(500) }),
+  });
+  protected readonly muestra = new FormGroup({
+    donacionUid: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(UID)] }),
+    muestraUid: new FormControl<string>(crypto.randomUUID(), { nonNullable: true, validators: [Validators.required, Validators.pattern(UID)] }),
+    fecha: new FormControl('', { nonNullable: true, validators: Validators.required }),
+  });
+  protected readonly resultado = new FormGroup({
+    muestraUid: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(UID)] }),
+    prueba: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(40), Validators.pattern(/^[A-Za-z0-9_-]+$/)] }),
+    resultado: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(40), Validators.pattern(/^[A-Za-z0-9_-]+$/)] }),
+  });
   protected readonly procesando = signal(false);
   protected readonly error = signal('');
   protected readonly registrado = signal<DonadorDemo | null>(null);
   protected readonly historial = signal<HistorialDonadorDemo | null>(null);
+  protected readonly mensaje = signal('');
 
   protected guardar(): void {
     if (this.procesando()) return;
@@ -27,7 +52,7 @@ export class DonadoresDemo {
     }
     this.procesando.set(true);
     this.api.registrarDonadorDemo(d.referencia.trim(), d.nombre.trim()).pipe(takeUntilDestroyed(this.vida)).subscribe({
-      next: donador => { this.procesando.set(false); this.registrado.set(donador); this.consulta.controls.uid.setValue(donador.uid); },
+      next: donador => { this.procesando.set(false); this.registrado.set(donador); this.consulta.controls.uid.setValue(donador.uid); this.evaluacion.controls.donadorUid.setValue(donador.uid); this.extraccion.controls.donadorUid.setValue(donador.uid); },
       error: error => this.mostrarError(error),
     });
   }
@@ -42,12 +67,87 @@ export class DonadoresDemo {
       error: error => this.mostrarError(error),
     });
   }
-  private mostrarError(error: unknown): void {
+  protected evaluar(): void {
+    if (this.procesando()) return;
+    this.error.set(''); this.mensaje.set('');
+    const d = this.evaluacion.getRawValue();
+    if (this.evaluacion.invalid || !['ELIGIBLE', 'DEFERRED', 'INELIGIBLE'].includes(d.decision) || (d.decision !== 'ELIGIBLE' && !d.motivo.trim())) {
+      this.evaluacion.markAllAsTouched(); this.error.set('Indica un UID válido y un motivo cuando la decisión sea diferida o no elegible.'); return;
+    }
+    this.procesando.set(true);
+    this.api.evaluarDonadorDemo(d.donadorUid, d.decision, d.motivo.trim() || null).pipe(takeUntilDestroyed(this.vida)).subscribe({
+      next: respuesta => {
+        this.procesando.set(false);
+        if (!respuesta?.evaluacionUid || !UID.test(respuesta.evaluacionUid)) { this.error.set('No se recibió un UID de evaluación válido. Consulta el historial antes de repetir.'); return; }
+        this.extraccion.controls.donadorUid.setValue(d.donadorUid);
+        this.extraccion.controls.evaluacionUid.setValue(respuesta.evaluacionUid);
+        this.consulta.controls.uid.setValue(d.donadorUid);
+        this.mensaje.set(`Evaluación registrada. UID: ${respuesta.evaluacionUid}. ${d.decision === 'ELIGIBLE' ? 'Puedes registrar la extracción ficticia.' : 'La extracción requiere una evaluación elegible.'}`);
+      },
+      error: error => this.mostrarError(error, true),
+    });
+  }
+  protected extraer(): void {
+    if (this.procesando()) return;
+    this.error.set(''); this.mensaje.set('');
+    const d = this.extraccion.getRawValue(); const inicio = new Date(d.inicio); const fin = new Date(d.fin);
+    if (this.extraccion.invalid || !['COMPLETED', 'INCOMPLETE', 'STOPPED'].includes(d.resultado) ||
+        !Number.isFinite(inicio.getTime()) || !Number.isFinite(fin.getTime()) || fin < inicio || fin.getTime() > Date.now() ||
+        (d.resultado !== 'COMPLETED' && (!d.incidencia.trim() || !d.destino.trim()))) {
+      this.extraccion.markAllAsTouched(); this.error.set('Revisa los UID y las fechas. Si la extracción no terminó, indica incidencia y destino.'); return;
+    }
+    this.procesando.set(true);
+    this.api.registrarExtraccionDemo(d.donadorUid, { evaluacionUid: d.evaluacionUid, resultado: d.resultado,
+      inicio: inicio.toISOString(), fin: fin.toISOString(), incidencia: d.incidencia.trim() || null, destino: d.destino.trim() || null })
+      .pipe(takeUntilDestroyed(this.vida)).subscribe({
+        next: respuesta => { this.procesando.set(false); if (!respuesta?.extraccionUid || !UID.test(respuesta.extraccionUid)) {
+          this.error.set('No se recibió un UID de extracción válido. Consulta el historial antes de repetir.'); return; }
+          this.consulta.controls.uid.setValue(d.donadorUid); this.muestra.controls.donacionUid.setValue(respuesta.extraccionUid); this.mensaje.set(`Extracción ficticia registrada. UID: ${respuesta.extraccionUid}.`); },
+        error: error => this.mostrarError(error, true),
+      });
+  }
+  protected guardarMuestra(): void {
+    if (this.procesando()) return;
+    this.error.set(''); this.mensaje.set('');
+    const d = this.muestra.getRawValue(); const fecha = new Date(d.fecha);
+    if (this.muestra.invalid || !Number.isFinite(fecha.getTime()) || fecha.getTime() > Date.now()) {
+      this.muestra.markAllAsTouched(); this.error.set('Revisa los UID y la fecha de recolección, que no puede estar en el futuro.'); return;
+    }
+    this.procesando.set(true);
+    this.api.registrarMuestraDemo(d.muestraUid, d.donacionUid, fecha.toISOString()).pipe(takeUntilDestroyed(this.vida)).subscribe({
+      next: respuesta => { this.procesando.set(false);
+        if (!respuesta?.uid || respuesta.uid.toLowerCase() !== d.muestraUid.toLowerCase()) { this.error.set('No se pudo confirmar la muestra. Verifica su estado antes de repetir.'); return; }
+        this.resultado.controls.muestraUid.setValue(respuesta.uid); this.mensaje.set(`Muestra ficticia registrada. UID: ${respuesta.uid}.`); },
+      error: error => { this.procesando.set(false); const codigo = error instanceof HttpErrorResponse ? error.status : 0;
+        this.error.set(codigo === 409 ? 'El UID de muestra ya está registrado; verifica la muestra antes de continuar.' :
+          codigo === 404 ? 'No se encontró la donación.' : 'No se pudo confirmar la muestra. Verifica antes de repetir.'); },
+    });
+  }
+  protected guardarResultado(): void {
+    if (this.procesando()) return;
+    this.error.set(''); this.mensaje.set('');
+    const d = this.resultado.getRawValue();
+    const prueba = d.prueba.toUpperCase(); const valor = d.resultado.toUpperCase();
+    if (this.resultado.invalid || (prueba === 'DEMO_ABO' && !['O', 'A', 'B', 'AB'].includes(valor)) ||
+        (prueba === 'DEMO_RH' && !['POS', 'NEG'].includes(valor))) {
+      this.resultado.markAllAsTouched(); this.error.set('Indica el UID de muestra y selecciona un resultado válido para la prueba.'); return;
+    }
+    this.procesando.set(true);
+    this.api.registrarResultadoDemo(d.muestraUid, prueba, valor).pipe(takeUntilDestroyed(this.vida)).subscribe({
+      next: respuesta => { this.procesando.set(false);
+        if (!respuesta?.uid || !UID.test(respuesta.uid)) { this.error.set('No se recibió un UID de resultado válido. Verifica antes de repetir.'); return; }
+        this.mensaje.set(`Resultado de laboratorio ficticio registrado. UID: ${respuesta.uid}. No habilita unidades automáticamente.`); },
+      error: error => { this.procesando.set(false); const codigo = error instanceof HttpErrorResponse ? error.status : 0;
+        this.error.set(codigo === 409 ? 'La prueba no está habilitada, la muestra fue rechazada o ya existe un resultado que requiere corrección.' :
+          codigo === 404 ? 'No se encontró la muestra.' : 'No se pudo confirmar el resultado. Verifica su estado antes de repetir.'); },
+    });
+  }
+  private mostrarError(error: unknown, operacion = false): void {
     this.procesando.set(false); const codigo = error instanceof HttpErrorResponse ? error.status : 0;
     if (codigo === 404) this.error.set('No se encontró el donador de prueba.');
-    else if (codigo === 409) this.error.set('Esa referencia ya está asociada a otro nombre.');
+    else if (codigo === 409) this.error.set(operacion ? 'Comprueba que la última evaluación sea elegible, que la extracción empiece después de la evaluación y que no esté ya registrada.' : 'Esa referencia ya está asociada a otro nombre.');
     else if (codigo === 400) this.error.set('La API rechazó los datos. Revísalos e inténtalo de nuevo.');
     else if (codigo === 429) this.error.set('Se alcanzó el límite de peticiones. Espera e inténtalo de nuevo.');
-    else this.error.set('No se pudo completar la operación de demostración.');
+    else this.error.set(operacion ? 'No se pudo confirmar la operación. Consulta el historial antes de repetirla.' : 'No se pudo completar la operación de demostración.');
   }
 }
