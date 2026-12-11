@@ -1,23 +1,44 @@
-<main>
-  <h1>Banco de Sangre</h1>
-  <section aria-labelledby="estado-api">
-    <h2 id="estado-api">Estado de la API</h2>
-    <p role="status">
+<header class="cabecera">
+  <div class="marco cabecera-contenido">
+    <h1>Banco de Sangre</h1>
+    <p class="indicador" [attr.data-conectado]="estado() === 'operativa'" role="status" aria-label="Estado de la API">
       @switch (estado()) {
         @case ('consultando') { Consultando el servicio… }
         @case ('operativa') { API operativa. }
         @default { No se pudo consultar la API. }
       }
     </p>
-  </section>
-  @if (modoDesarrollo) {
-    <section aria-labelledby="titulo-inventario">
-      <h2 id="titulo-inventario">Inventario de prueba</h2>
-      <button type="button" (click)="mostrarInventario.set(!mostrarInventario())">
-        {{ mostrarInventario() ? 'Cerrar inventario' : 'Consultar inventario' }}
-      </button>
-      @if (mostrarInventario()) { <app-inventario-demo /> }
-    </section>
+    @let operador = sesion();
+    @if (operador === 'anonima') {
+      <a class="enlace-sesion" href="/api/personal/inicio">Iniciar sesión con Seguridad</a>
+    } @else if (esCuenta(operador)) {
+      <form class="formulario-sesion" method="post" action="/api/personal/salida">
+        <span>{{ operador.nombre ?? 'Sesión del personal' }}</span>
+        <input type="hidden" name="__RequestVerificationToken" [value]="operador.tokenCsrf" />
+        <button type="submit">Cerrar sesión</button>
+      </form>
+    }
+  </div>
+</header>
+<main class="marco">
+  @let cuenta = sesion();
+  @if (esCuenta(cuenta) && (cuenta.capacidades.includes('consulta-inventario') || cuenta.capacidades.includes('trazabilidad'))) {
+    <nav aria-label="Operaciones del personal">
+      @if (cuenta.capacidades.includes('consulta-inventario')) {
+        <a routerLink="/personal/inventario" routerLinkActive="activa" ariaCurrentWhenActive="page">Inventario</a>
+      }
+      @if (cuenta.capacidades.includes('trazabilidad')) {
+        <a routerLink="/personal/solicitudes" routerLinkActive="activa" ariaCurrentWhenActive="page">Solicitudes pendientes</a>
+      }
+    </nav>
+  } @else if (modoDesarrollo && cuenta === null) {
+    <nav aria-label="Banco de Sangre">
+      <a routerLink="/inventario" routerLinkActive="activa" ariaCurrentWhenActive="page">Inventario</a>
+      <a routerLink="/solicitudes" routerLinkActive="activa" ariaCurrentWhenActive="page">Seguimiento de solicitudes</a>
+    </nav>
+  }
+  @if (cuenta === 'indisponible') {
+    <p class="aviso-error" role="alert">No se pudo comprobar la sesión del personal. Recarga la página e inténtalo de nuevo.</p>
   }
   <router-outlet />
 </main>

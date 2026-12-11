@@ -1,0 +1,82 @@
+.bandeja-filtros {
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, 13rem);
+}
+
+.tabla-scroll tbody th {
+  max-width: 16rem;
+  border-top: 1px solid var(--borde);
+  background: transparent;
+}
+
+.seleccionada {
+  background: #f3f8fb;
+}
+
+.secundario {
+  border-color: #a4b6c0;
+  background: white;
+  color: var(--texto);
+}
+
+.secundario:hover:not(:disabled) {
+  background: #eef4f8;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: .6;
+}
+
+.urgente {
+  background: #fae8ec;
+  color: var(--acento);
+}
+
+.panel-revision {
+  margin-top: 1rem;
+}
+
+fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 1rem 0 0;
+}
+
+.campos-revision {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .8rem;
+}
+
+.ancho-completo {
+  grid-column: 1 / -1;
+}
+
+textarea {
+  padding: .55rem .8rem;
+  border: 1px solid #a4b6c0;
+  border-radius: .45rem;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.acciones-revision {
+  margin-bottom: 0;
+}
+
+.solo-lectores {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 42rem) {
+  .bandeja-filtros,
+  .campos-revision {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

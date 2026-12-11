@@ -1,8 +1,9 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, DestroyRef, OnInit, inject, isDevMode, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { RouterOutlet } from '@angular/router';
-import { InventarioDemo } from './inventario-demo';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { take } from 'rxjs';
+import { SesionPersonal, esCuenta } from './sesion-personal';
 
 interface EstadoApi {
   servicio: string;
@@ -11,16 +12,19 @@ interface EstadoApi {
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, InventarioDemo],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet],
   templateUrl: './estado-api.html',
   styleUrl: './app.css'
 })
 export class App implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly router = inject(Router);
+  private readonly sesionPersonal = inject(SesionPersonal);
   protected readonly estado = signal<'consultando' | 'operativa' | 'indisponible'>('consultando');
   protected readonly modoDesarrollo = isDevMode();
-  protected readonly mostrarInventario = signal(false);
+  protected readonly sesion = this.sesionPersonal.estado;
+  protected readonly esCuenta = esCuenta;
 
   ngOnInit(): void {
     this.http
@@ -30,6 +34,17 @@ export class App implements OnInit {
         next: (respuesta) =>
           this.estado.set(respuesta?.estado === 'operativa' ? 'operativa' : 'indisponible'),
         error: () => this.estado.set('indisponible'),
+      });
+    this.sesionPersonal.resuelta.pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe(cuenta => {
+        if (this.router.url !== '/') return;
+        if (esCuenta(cuenta) && cuenta.capacidades.includes('trazabilidad')) {
+          void this.router.navigateByUrl('/personal/solicitudes');
+        } else if (esCuenta(cuenta) && cuenta.capacidades.includes('consulta-inventario')) {
+          void this.router.navigateByUrl('/personal/inventario');
+        } else if (cuenta === null && this.modoDesarrollo) {
+          void this.router.navigateByUrl('/inventario');
+        }
       });
   }
 }

@@ -22,3 +22,9 @@ jobs:
       - run: npm ci
       - run: npm test -- --watch=false
       - run: npm run build
+      - name: Empaquetar Angular para el servidor
+        uses: actions/upload-artifact@v6
+        with:
+          name: tahi-bancosangre-angular
+          path: frontend/dist/banco-sangre-web/browser/
+          if-no-files-found: error

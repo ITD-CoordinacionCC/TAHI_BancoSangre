@@ -1,0 +1,63 @@
+<section aria-labelledby="titulo-inventario">
+  <div class="vista-cabecera">
+    <h2 id="titulo-inventario">Inventario</h2>
+    @if (!personal) {
+      <p class="indicador" [attr.data-conectado]="conexion() === 'conectado'" role="status">
+        {{ conexion() === 'conectado' ? 'Avisos conectados' : 'Avisos desconectados' }}
+      </p>
+    }
+  </div>
+  <form class="filtros" [formGroup]="filtro" (ngSubmit)="consultar()">
+    <label>
+      Componente
+      <select formControlName="componente">
+        <option value="">Todos los componentes</option>
+        @for (componente of componentes; track componente.codigo) {
+          <option [value]="componente.codigo">{{ componente.nombre }}</option>
+        }
+      </select>
+    </label>
+    <label>
+      Estado
+      <select formControlName="estado">
+        <option value="">Todos los estados</option>
+        @for (estadoUnidad of estados; track estadoUnidad.codigo) {
+          <option [value]="estadoUnidad.codigo">{{ estadoUnidad.nombre }}</option>
+        }
+      </select>
+    </label>
+    <button type="submit">Consultar inventario</button>
+  </form>
+
+  @if (estado() === 'consultando') { <p role="status">Consultando inventario…</p> }
+  @if (estado() === 'error') { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (inventario(); as datos) {
+    <dl class="metricas" aria-label="Conteo de unidades según los filtros aplicados">
+      <div><dt>Disponibles</dt><dd>{{ datos.conteo.disponibles }}</dd></div>
+      <div><dt>Reservadas</dt><dd>{{ datos.conteo.reservadas }}</dd></div>
+      <div><dt>Bloqueadas</dt><dd>{{ datos.conteo.bloqueadas }}</dd></div>
+    </dl>
+    @if (datos.unidades.length === 0) {
+      <p role="status" class="aviso">No hay unidades para los filtros aplicados.</p>
+    } @else {
+      <div class="tabla-scroll" tabindex="0" role="region" aria-label="Unidades de inventario">
+        <table>
+          <thead>
+            <tr><th scope="col">Unidad UID</th><th scope="col">Componente</th><th scope="col">Estado</th><th scope="col">Ubicación</th><th scope="col">Caducidad (UTC)</th></tr>
+          </thead>
+          <tbody>
+            @for (unidad of datos.unidades; track unidad.uid) {
+              <tr>
+                <td class="folio">{{ unidad.uid }}</td>
+                <td>{{ nombreComponente(unidad.componente) }}</td>
+                <td><span class="estado-unidad" [attr.data-estado]="unidad.estado">{{ nombreEstado(unidad.estado) }}</span></td>
+                <td>{{ unidad.ubicacion ?? '—' }}</td>
+                <td>{{ (unidad.caducidad | date:'dd/MM/yyyy HH:mm':'UTC') ?? '—' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</section>

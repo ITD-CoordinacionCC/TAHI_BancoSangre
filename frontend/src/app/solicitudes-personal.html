@@ -1,0 +1,131 @@
+<section aria-labelledby="titulo-solicitudes">
+  <div class="vista-cabecera">
+    <h2 id="titulo-solicitudes">Solicitudes pendientes</h2>
+    <button type="button" class="secundario" (click)="actualizar()" [disabled]="cola().estado === 'consultando'">
+      Actualizar bandeja
+    </button>
+  </div>
+
+  @if (confirmacion()) {
+    <p class="aviso" role="status">{{ confirmacion() }}</p>
+  }
+
+  @let resultado = cola();
+  @switch (resultado.estado) {
+    @case ('consultando') {
+      <p role="status">Consultando solicitudes…</p>
+    }
+    @case ('error') {
+      <p class="aviso-error" role="alert">{{ resultado.mensaje }}</p>
+    }
+    @case ('lista') {
+      <div class="filtros bandeja-filtros">
+        <label>
+          Buscar por folio o componente
+          <input #filtro type="search" maxlength="80" [value]="busqueda()" (input)="busqueda.set(filtro.value)" />
+        </label>
+        <label>
+          Prioridad
+          <select #filtroPrioridad [value]="prioridad()" (change)="filtrarPrioridad(filtroPrioridad.value)">
+            <option value="todas">Todas</option>
+            <option value="URGENTE">Urgente</option>
+            <option value="NORMAL">Normal</option>
+          </select>
+        </label>
+      </div>
+      @if (visibles().length) {
+        <div class="tabla-scroll" tabindex="0" role="region" aria-label="Solicitudes pendientes">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Folio</th>
+                <th scope="col">Componente</th>
+                <th scope="col">Prioridad</th>
+                <th scope="col">Recepción (hora local)</th>
+                <th scope="col">Unidades pendientes</th>
+                @if (puedeRevisar()) { <th scope="col">Acción</th> }
+              </tr>
+            </thead>
+            <tbody>
+              @for (solicitud of visibles(); track solicitud.folio) {
+                <tr [class.seleccionada]="seleccion()?.folio === solicitud.folio">
+                  <th scope="row" class="folio">{{ solicitud.folio }}</th>
+                  <td>{{ nombreComponente(solicitud.componente) }}</td>
+                  <td><span class="estado-unidad" [class.urgente]="solicitud.prioridad === 'URGENTE'">
+                    {{ solicitud.prioridad === 'URGENTE' ? 'Urgente' : 'Normal' }}
+                  </span></td>
+                  <td>{{ solicitud.recibidaEn | date:'dd/MM/yyyy HH:mm' }}</td>
+                  <td>{{ solicitud.pendientesDeEntrega }}</td>
+                  @if (puedeRevisar()) {
+                    <td>
+                      <button type="button" class="secundario" [disabled]="guardando()"
+                        [attr.aria-label]="'Revisar ' + solicitud.folio" (click)="editar(solicitud)">Revisar</button>
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="aviso" role="status">
+          {{ resultado.solicitudes.length ? 'Ninguna solicitud coincide con los filtros.' : 'No hay solicitudes pendientes.' }}
+        </p>
+      }
+    }
+  }
+</section>
+
+@if (seleccion(); as solicitud) {
+  @if (puedeRevisar()) {
+    <section class="panel-revision" aria-labelledby="titulo-revision">
+      <div class="vista-cabecera">
+        <div>
+          <h2 id="titulo-revision">Revisar solicitud</h2>
+          <p class="folio texto-secundario">{{ solicitud.folio }}</p>
+        </div>
+        <button class="secundario" type="button" (click)="cerrar()" [disabled]="guardando()">Cancelar revisión</button>
+      </div>
+      <form [formGroup]="revision" (ngSubmit)="guardar()" novalidate>
+        <fieldset [disabled]="guardando()">
+          <legend class="solo-lectores">Datos de revisión</legend>
+          <div class="campos-revision">
+            <label>
+              Decisión
+              <select formControlName="decision" required
+                [attr.aria-invalid]="revision.controls.decision.touched && revision.controls.decision.invalid">
+                <option value="">Selecciona una decisión</option>
+                <option value="ACEPTAR">Aceptar</option>
+                <option value="PEDIR_CORRECCION">Pedir corrección</option>
+                <option value="RECHAZAR">Rechazar</option>
+              </select>
+            </label>
+            <label>
+              Prioridad
+              <select formControlName="prioridad">
+                <option value="NORMAL">Normal</option>
+                <option value="URGENTE">Urgente</option>
+              </select>
+            </label>
+            <label class="ancho-completo">
+              Motivo
+              <textarea formControlName="motivo" rows="3" maxlength="500" required
+                [attr.aria-invalid]="revision.controls.motivo.touched && !revision.controls.motivo.value.trim()"></textarea>
+            </label>
+            <label class="ancho-completo">
+              UID de Triage (opcional)
+              <input formControlName="triageUid" maxlength="36" spellcheck="false" autocomplete="off"
+                [attr.aria-invalid]="revision.controls.triageUid.touched && revision.controls.triageUid.invalid" />
+            </label>
+          </div>
+          <p class="acciones-revision">
+            <button type="submit">{{ guardando() ? 'Guardando…' : 'Guardar revisión' }}</button>
+          </p>
+        </fieldset>
+      </form>
+    </section>
+  }
+}
+@if (error()) {
+  <p class="aviso-error" role="alert">{{ error() }}</p>
+}

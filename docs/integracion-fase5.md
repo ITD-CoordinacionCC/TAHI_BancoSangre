@@ -48,6 +48,10 @@ Registra en SEG el cliente confidencial del módulo BS y las URIs exactas `/sign
 
 Si un proxy autorizado termina HTTPS, conserva el encabezado `Host` original y configura su IP en `Seguridad__ProxyConfiable`. La API usa `X-Forwarded-For` y `X-Forwarded-Proto` solo desde ese proxy. Para el inventario autenticado, Angular usa la capacidad `consulta-inventario` y consulta `/api/personal/inventario`. El canal WebSocket de la demostración queda fuera de ese recorrido.
 
+El workflow de Angular genera el artefacto `tahi-bancosangre-angular` con el contenido de `frontend/dist/banco-sangre-web/browser/`. Publica esos archivos en la raíz del mismo origen HTTPS que la API. El servidor debe devolver `index.html` para las rutas de la SPA, como `/personal/solicitudes`, y encaminar `/api/*`, `/signin-oidc` y `/signout-callback-oidc` a .NET antes de aplicar esa regla. El archivo `proxy.conf.json` se usa con `ng serve` en desarrollo.
+
+La bandeja del personal requiere `trazabilidad`. Para revisar un folio desde la bandeja, el operador necesita también `revision-clinica`. Angular toma estas capacidades y el token CSRF de la sesión. La API verifica ambos en cada escritura.
+
 `GET /api/personal/inicio` inicia Authorization Code con PKCE S256. `GET /api/personal/sesion` requiere cookie y devuelve los roles de Banco de Sangre y un token CSRF. `POST /api/personal/salida` comprueba el token CSRF y elimina la sesión local antes de cerrar la sesión central. El cliente puede enviar el token por el campo `__RequestVerificationToken` o el encabezado `X-BS-CSRF`.
 
 Los tokens quedan en el servidor. La sesión vence con el token de acceso. El almacenamiento de tickets actual es en memoria y es apropiado para una única instancia. Un despliegue con varias instancias requiere compartir los tickets y las claves de protección de datos.

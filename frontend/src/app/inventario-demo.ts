@@ -1,17 +1,12 @@
-import { HttpClient } from '@angular/common/http';
+import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, InjectionToken, inject, signal } from '@angular/core';
+import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subject, catchError, map, of, startWith, switchMap } from 'rxjs';
-
-interface ConteoInventario {
-  disponibles: number;
-  reservadas: number;
-  bloqueadas: number;
-}
-
-interface Inventario {
-  conteo: ConteoInventario;
-}
+import { ActivatedRoute } from '@angular/router';
+import { Subject, auditTime, catchError, map, of, startWith, switchMap } from 'rxjs';
+import {
+  BancoSangreApi, COMPONENTES, ESTADOS_UNIDAD, FiltroInventario, Inventario, describirError,
+} from './banco-sangre-api';
 
 export const CREAR_SOCKET = new InjectionToken<(url: string) => WebSocket>('crear socket', {
   providedIn: 'root',
@@ -20,49 +15,74 @@ export const CREAR_SOCKET = new InjectionToken<(url: string) => WebSocket>('crea
 
 @Component({
   selector: 'app-inventario-demo',
-  template: `
-    <p role="status">{{ conexion() === 'conectado' ? 'Avisos conectados.' : 'Avisos desconectados; intentando reconectar.' }}</p>
-    @if (estado() === 'consultando') { <p>Consultando inventario…</p> }
-    @if (estado() === 'error') { <p>No se pudo consultar el inventario.</p> }
-    @if (estado() === 'listo') {
-      <p>Disponibles: {{ conteo()?.disponibles }} · Reservadas: {{ conteo()?.reservadas }} · Bloqueadas: {{ conteo()?.bloqueadas }}</p>
-    }
-  `,
+  imports: [DatePipe, ReactiveFormsModule],
+  templateUrl: './inventario-demo.html',
 })
 export class InventarioDemo {
-  private readonly http = inject(HttpClient);
+  private readonly api = inject(BancoSangreApi);
   private readonly crearSocket = inject(CREAR_SOCKET);
   private readonly destroyRef = inject(DestroyRef);
   private readonly actualizar = new Subject<void>();
+  private readonly avisos = new Subject<void>();
+  private filtroActivo: FiltroInventario = { componente: '', estado: '' };
   private socket?: WebSocket;
   private temporizador?: ReturnType<typeof setTimeout>;
   private destruido = false;
   private intentos = 0;
+  protected readonly personal = inject(ActivatedRoute, { optional: true })?.snapshot.data['personal'] === true;
 
   protected readonly conexion = signal<'conectado' | 'desconectado'>('desconectado');
   protected readonly estado = signal<'consultando' | 'listo' | 'error'>('consultando');
-  protected readonly conteo = signal<ConteoInventario | null>(null);
+  protected readonly inventario = signal<Inventario | null>(null);
+  protected readonly error = signal('');
+  protected readonly componentes = COMPONENTES;
+  protected readonly estados = ESTADOS_UNIDAD;
+  protected readonly filtro = new FormGroup({
+    componente: new FormControl('', { nonNullable: true }),
+    estado: new FormControl('', { nonNullable: true }),
+  });
 
   constructor() {
     this.actualizar.pipe(
       startWith(undefined),
-      switchMap(() => this.http.get<Inventario>('/api/demo/inventario').pipe(
-        map((inventario) => ({ inventario, error: false })),
-        catchError(() => of({ inventario: null, error: true })),
+      switchMap(() => this.api.inventario(this.filtroActivo, this.personal).pipe(
+        map((inventario) => ({ inventario, error: '' })),
+        catchError((error: unknown) => of({ inventario: null, error: describirError(error, 'inventario') })),
       )),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe(({ inventario, error }) => {
-      this.conteo.set(inventario?.conteo ?? null);
+      this.inventario.set(inventario);
+      this.error.set(error);
       this.estado.set(error ? 'error' : 'listo');
     });
 
-    this.conectar();
+    if (!this.personal) {
+      this.avisos.pipe(auditTime(350), takeUntilDestroyed(this.destroyRef))
+        .subscribe(() => this.actualizar.next());
+      this.conectar();
+    }
     this.destroyRef.onDestroy(() => {
       this.destruido = true;
       clearTimeout(this.temporizador);
       this.socket?.close();
       this.actualizar.complete();
+      this.avisos.complete();
     });
+  }
+
+  protected consultar(): void {
+    this.filtroActivo = this.filtro.getRawValue();
+    this.estado.set('consultando');
+    this.inventario.set(null);
+    this.actualizar.next();
+  }
+
+  protected nombreComponente(codigo: string): string {
+    return COMPONENTES.find(componente => componente.codigo === codigo)?.nombre ?? codigo;
+  }
+
+  protected nombreEstado(codigo: string): string {
+    return ESTADOS_UNIDAD.find(estado => estado.codigo === codigo)?.nombre ?? codigo;
   }
 
   private conectar(): void {
@@ -79,7 +99,7 @@ export class InventarioDemo {
       socket.onmessage = (evento) => {
         try {
           if (typeof evento.data === 'string' && JSON.parse(evento.data)?.tipo === 'inventario.actualizado') {
-            this.actualizar.next();
+            this.avisos.next();
           }
         } catch { /* Ignorar mensajes que no son avisos válidos. */ }
       };
