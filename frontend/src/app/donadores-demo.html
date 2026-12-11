@@ -1,0 +1,28 @@
+<section aria-labelledby="titulo-donadores">
+  <div class="vista-cabecera"><h2 id="titulo-donadores">Donadores - demostración</h2>
+    <p>Solo para pruebas locales con datos ficticios. Los datos en memoria se pierden al detener la API.</p></div>
+  @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (procesando()) { <p role="status">Procesando…</p> }
+  <h3>Registrar donador ficticio</h3>
+  <form class="filtros" [formGroup]="registro" (ngSubmit)="guardar()">
+    <label>Referencia ficticia <input formControlName="referencia" maxlength="64" autocomplete="off" /></label>
+    <label>Nombre ficticio <input formControlName="nombre" maxlength="100" autocomplete="off" /></label>
+    <button type="submit" [disabled]="procesando()">Registrar</button>
+  </form>
+  @if (registrado(); as donador) { <p role="status">Donador de prueba: {{ donador.nombre }}. UID: {{ donador.uid }}</p> }
+  <h3>Consultar historial ficticio</h3>
+  <form class="filtros" [formGroup]="consulta" (ngSubmit)="consultar()">
+    <label>UID del donador <input formControlName="uid" maxlength="36" autocomplete="off" /></label>
+    <button type="submit" [disabled]="procesando()">Consultar</button>
+  </form>
+  @if (historial(); as dato) {
+    <p>{{ dato.donador.nombre }} - referencia {{ dato.donador.referencia }}</p>
+    @if (dato.eventos.length === 0) { <p>No hay eventos registrados.</p> }
+    @else { <div class="tabla-scroll" tabindex="0" role="region" aria-label="Historial del donador"><table>
+      <thead><tr><th>Fecha (UTC)</th><th>Evento</th><th>Detalle</th></tr></thead>
+      <tbody>@for (evento of dato.eventos; track $index) {
+        <tr><td>{{ evento.fecha | date:'dd/MM/yyyy HH:mm':'UTC' }}</td><td>{{ evento.tipo }}</td><td>{{ evento.detalle }}</td></tr>
+      }</tbody>
+    </table></div> }
+  }
+</section>

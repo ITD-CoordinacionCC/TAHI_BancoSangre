@@ -1,0 +1,45 @@
+<section aria-labelledby="titulo-refrigeracion">
+  <div class="vista-cabecera"><h2 id="titulo-refrigeracion">Refrigeración</h2>
+    <p>Consulta el estado del equipo y su lectura de temperatura.</p></div>
+  <form class="filtros" [formGroup]="formulario" (ngSubmit)="consultar()">
+    <label for="equipo-refrigeracion">UID del equipo</label>
+    <input id="equipo-refrigeracion" formControlName="uid" maxlength="36" autocomplete="off" [readOnly]="guardando() || consultando()" />
+    <button type="submit" [disabled]="consultando() || guardando()">Consultar equipo</button>
+  </form>
+  @if (consultando()) { <p role="status">Consultando equipo…</p> }
+  @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (mensaje()) { <p class="aviso" role="status">{{ mensaje() }}</p> }
+  @if (detalle(); as datos) {
+    <dl class="metricas"><div><dt>Equipo</dt><dd>{{ datos.equipo.nombre }}</dd></div>
+      <div><dt>Estado</dt><dd>{{ datos.equipo.estado }}</dd></div>
+      <div><dt>Respaldo</dt><dd>{{ datos.equipo.respaldo }}</dd></div></dl>
+    <h3>Temperatura</h3>
+    <p>Estado de la lectura: <strong>{{ estadoTemperatura(datos.temperatura.estado) }}</strong></p>
+    @if (datos.temperatura.lectura; as lectura) {
+      <p>Última lectura: {{ lectura.celsius }} °C, registrada el {{ lectura.medidaUtc | date:'dd/MM/yyyy HH:mm':'UTC' }} UTC. Origen: {{ lectura.origen }}.</p>
+    } @else { <p>No hay lecturas registradas.</p> }
+    @if (puedeOperar()) {
+      <h3>Registrar lectura</h3>
+      <p>Conserva el UID de la lectura y los mismos datos si necesitas reintentar.</p>
+      <form class="filtros" [formGroup]="lectura" (ngSubmit)="guardarLectura()">
+        <label>Lectura UID <input formControlName="eventoUid" maxlength="36" /></label>
+        <label>Fecha y hora local <input type="datetime-local" formControlName="medida" /></label>
+        <label>Temperatura (°C) <input type="number" formControlName="celsius" step="0.01" min="-9999.99" max="9999.99" /></label>
+        <label>Origen <input formControlName="origen" maxlength="40" placeholder="Ejemplo: MANUAL" /></label>
+        <button type="submit" [disabled]="guardando() || consultando()">Registrar lectura</button>
+        <button type="button" (click)="nuevaLectura()" [disabled]="guardando() || consultando()">Nuevo UID</button>
+      </form>
+    }
+    <h3>Mantenimientos</h3>
+    @if (datos.equipo.mantenimientos.length === 0) { <p>No hay mantenimientos registrados.</p> }
+    @else {
+      <div class="tabla-scroll" tabindex="0" role="region" aria-label="Mantenimientos del equipo"><table>
+        <thead><tr><th>Tipo</th><th>Resultado</th><th>Programado (UTC)</th><th>Realizado (UTC)</th><th>Notas</th></tr></thead>
+        <tbody>@for (mantenimiento of datos.equipo.mantenimientos; track $index) {
+          <tr><td>{{ mantenimiento.tipo }}</td><td>{{ mantenimiento.resultado }}</td>
+            <td>{{ (mantenimiento.programadoUtc | date:'dd/MM/yyyy HH:mm':'UTC') ?? '—' }}</td>
+            <td>{{ (mantenimiento.realizadoUtc | date:'dd/MM/yyyy HH:mm':'UTC') ?? '—' }}</td><td>{{ mantenimiento.notas ?? '—' }}</td></tr>
+        }</tbody></table></div>
+    }
+  }
+</section>

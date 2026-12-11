@@ -1,0 +1,31 @@
+<section aria-labelledby="titulo-suministro">
+  <div class="vista-cabecera"><h2 id="titulo-suministro">Suministro</h2>
+    <p>Administra reservas y registra entregas de unidades.</p></div>
+  @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (mensaje()) { <p class="aviso" role="status">{{ mensaje() }}</p> }
+  <h3>Reserva de unidad</h3>
+  <form class="filtros" [formGroup]="reserva" (ngSubmit)="cambiarReserva('reservar')">
+    <label>Folio de solicitud <input formControlName="folio" maxlength="80" autocomplete="off" /></label>
+    <label>UID de unidad <input formControlName="unidad" maxlength="36" autocomplete="off" /></label>
+    <button type="submit" [disabled]="procesando()">Reservar</button>
+    <button type="button" (click)="cambiarReserva('cerrar')" [disabled]="procesando()">Cerrar reserva</button>
+  </form>
+  <h3>Registrar entrega</h3>
+  <p>La API verifica que las unidades cumplan los requisitos de despacho. Conserva el UID de operación y los mismos datos si necesitas reintentar.</p>
+  <form [formGroup]="despacho" (ngSubmit)="entregar()">
+    <div class="filtros">
+      <label>Folio de solicitud <input formControlName="folio" maxlength="80" autocomplete="off" /></label>
+      <label>UID de operación <input formControlName="operacion" maxlength="36" autocomplete="off" /></label>
+      <button type="button" (click)="nuevaOperacion()" [disabled]="procesando()">Nueva operación</button>
+    </div>
+    <label>UID de unidades, uno por línea o separados por coma
+      <textarea formControlName="unidades" rows="4" maxlength="1900"></textarea></label>
+    <p><button type="submit" [disabled]="procesando()">Registrar entrega</button></p>
+  </form>
+  @if (procesando()) { <p role="status">Procesando…</p> }
+  @if (entrega(); as dato) {
+    <dl class="metricas"><div><dt>Folio de entrega</dt><dd>{{ dato.folioEntrega }}</dd></div>
+      <div><dt>Solicitud</dt><dd>{{ dato.folioSolicitud }}</dd></div></dl>
+    <p>Unidades entregadas:</p><ul>@for (unidad of dato.unidades; track unidad) { <li>{{ unidad }}</li> }</ul>
+  }
+</section>

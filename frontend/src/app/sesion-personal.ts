@@ -39,12 +39,16 @@ export class SesionPersonal {
 }
 
 export function requiereCapacidad(capacidad: string): CanActivateFn {
+  return requiereAlgunaCapacidad([capacidad]);
+}
+
+export function requiereAlgunaCapacidad(capacidades: string[]): CanActivateFn {
   return () => {
     const sesion = inject(SesionPersonal);
     const router = inject(Router);
     return sesion.resuelta.pipe(
       take(1),
-      map(cuenta => (esCuenta(cuenta) && cuenta.capacidades.includes(capacidad)) || router.createUrlTree(['/'])),
+      map(cuenta => (esCuenta(cuenta) && capacidades.some(capacidad => cuenta.capacidades.includes(capacidad))) || router.createUrlTree(['/'])),
     );
   };
 }

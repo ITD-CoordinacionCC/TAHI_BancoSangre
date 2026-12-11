@@ -30,7 +30,8 @@ public sealed class ControlOperativoSqlServer(string primaria, Guid actor)
             Texto("@motivo", datos.Motivo, 500));
 
     public Task<IReadOnlyList<AlertaCaducidad>> AlertasAsync(DateTimeOffset ahora, DateTimeOffset hasta, CancellationToken token) =>
-        LeerAsync<IReadOnlyList<AlertaCaducidad>>("inv.ListExpiryAlerts", token, Fecha("@ahora", ahora), Fecha("@hasta", hasta));
+        LeerAsync<IReadOnlyList<AlertaCaducidad>>("inv.ListExpiryAlerts", token, listaVaciaSiNull: true,
+            Fecha("@ahora", ahora), Fecha("@hasta", hasta));
 
     public Task<TrazabilidadUnidad> TrazarAsync(Guid unidadUid, CancellationToken token) =>
         LeerAsync<TrazabilidadUnidad>("inv.TraceBloodUnit", token, Uid("@unidad", unidadUid));
@@ -74,14 +75,21 @@ public sealed class ControlOperativoSqlServer(string primaria, Guid actor)
     }
 
     private Task<T> LeerAsync<T>(string procedimiento, CancellationToken token, params SqlParameter[] parametros) =>
+        LeerAsync<T>(procedimiento, token, listaVaciaSiNull: false, parametros);
+
+    private Task<T> LeerAsync<T>(string procedimiento, CancellationToken token, bool listaVaciaSiNull,
+        params SqlParameter[] parametros) =>
         EjecutarAsync(procedimiento, async (comando, ct) =>
         {
             await using var lector = await comando.ExecuteReaderAsync(ct);
             var respuesta = new StringBuilder();
+            var nullRecibido = false;
             while (await lector.ReadAsync(ct))
             {
-                if (!lector.IsDBNull(0)) respuesta.Append(lector.GetString(0));
+                if (lector.IsDBNull(0)) nullRecibido = true;
+                else respuesta.Append(lector.GetString(0));
             }
+            if (listaVaciaSiNull && nullRecibido && respuesta.Length == 0) respuesta.Append("[]");
             return JsonSerializer.Deserialize<T>(respuesta.ToString(), Json)
                 ?? throw new InvalidOperationException("El procedimiento no devolvió el resultado esperado.");
         }, parametros, token);

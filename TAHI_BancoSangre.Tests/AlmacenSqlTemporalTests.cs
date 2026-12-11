@@ -20,6 +20,19 @@ public sealed class SoloSqlTemporalAttribute : FactAttribute
 public sealed class AlmacenSqlTemporalTests
 {
     [SoloSqlTemporal]
+    public async Task AlertasSinCoincidenciasDevuelveListaVacia()
+    {
+        var cadena = Environment.GetEnvironmentVariable("BANCO_SANGRE_TEST_ALMACEN_SQL")!;
+        var opciones = new SqlConnectionStringBuilder(cadena);
+        if (!opciones.InitialCatalog.StartsWith("BancoSangreFase4_", StringComparison.Ordinal))
+            throw new InvalidOperationException("Esta prueba solo admite la base temporal del script de integración.");
+        var repositorio = new ControlOperativoSqlServer(cadena, Guid.NewGuid());
+        var inicio = new DateTimeOffset(1900, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var resultado = await repositorio.AlertasAsync(inicio, inicio.AddHours(1), default);
+        Assert.Empty(resultado);
+    }
+
+    [SoloSqlTemporal]
     public async Task CongelaReintentaYConservaElAcuseSinSobrescribirlo()
     {
         var cadena = Environment.GetEnvironmentVariable("BANCO_SANGRE_TEST_ALMACEN_SQL")!;

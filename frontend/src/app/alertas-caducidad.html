@@ -1,0 +1,32 @@
+<section aria-labelledby="titulo-caducidad">
+  <div class="vista-cabecera">
+    <h2 id="titulo-caducidad">Alertas de caducidad</h2>
+    <p>Consulta las unidades vencidas y las próximas a caducar en el periodo seleccionado.</p>
+  </div>
+  <p>La consulta incluye unidades disponibles, pendientes de pruebas o vencidas; no incluye unidades reservadas ni bloqueadas.</p>
+  <form class="filtros" [formGroup]="formulario" (ngSubmit)="consultar()">
+    <label for="horizonte-caducidad">Próximas horas</label>
+    <input id="horizonte-caducidad" type="number" min="1" max="720" step="1" formControlName="horas" />
+    <button type="submit" [disabled]="consultando()">Consultar alertas</button>
+  </form>
+  @if (consultando()) { <p role="status">Consultando alertas…</p> }
+  @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (alertas(); as datos) {
+    @if (datos.length === 0) {
+      <p class="aviso" role="status">No hay alertas en los estados incluidos para las próximas {{ horizonte() }} horas.</p>
+    } @else {
+      <div class="tabla-scroll" tabindex="0" role="region" aria-label="Unidades próximas a caducar">
+        <table>
+          <thead><tr><th scope="col">Unidad UID</th><th scope="col">Componente</th><th scope="col">Estado</th><th scope="col">Caducidad (UTC)</th></tr></thead>
+          <tbody>
+            @for (alerta of datos; track alerta.unidadUid) {
+              <tr><td class="folio">{{ alerta.unidadUid }}</td><td>{{ nombreComponente(alerta.componente) }}</td>
+                <td>{{ alerta.estado === 'VENCIDA' ? 'Vencida' : alerta.estado === 'PROXIMA_A_VENCER' ? 'Próxima a vencer' : alerta.estado }}</td>
+                <td>{{ alerta.caducidadUtc | date:'dd/MM/yyyy HH:mm':'UTC' }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</section>

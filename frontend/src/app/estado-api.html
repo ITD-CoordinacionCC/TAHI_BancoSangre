@@ -22,19 +22,41 @@
 </header>
 <main class="marco">
   @let cuenta = sesion();
-  @if (esCuenta(cuenta) && (cuenta.capacidades.includes('consulta-inventario') || cuenta.capacidades.includes('trazabilidad'))) {
+  @if (esCuenta(cuenta) && (cuenta.capacidades.includes('consulta-inventario') || cuenta.capacidades.includes('trazabilidad') || cuenta.capacidades.includes('consultar-almacen') || cuenta.capacidades.includes('preparar-requisicion') || cuenta.capacidades.includes('confirmar-requisicion') || cuenta.capacidades.includes('reportes') || cuenta.capacidades.includes('despacho') || cuenta.capacidades.includes('operar-inventario') || cuenta.capacidades.includes('revision-clinica'))) {
     <nav aria-label="Operaciones del personal">
       @if (cuenta.capacidades.includes('consulta-inventario')) {
         <a routerLink="/personal/inventario" routerLinkActive="activa" ariaCurrentWhenActive="page">Inventario</a>
+        <a routerLink="/personal/caducidad" routerLinkActive="activa" ariaCurrentWhenActive="page">Caducidad</a>
+        <a routerLink="/personal/refrigeracion" routerLinkActive="activa" ariaCurrentWhenActive="page">Refrigeración</a>
       }
       @if (cuenta.capacidades.includes('trazabilidad')) {
         <a routerLink="/personal/solicitudes" routerLinkActive="activa" ariaCurrentWhenActive="page">Solicitudes pendientes</a>
+        <a routerLink="/personal/trazabilidad" routerLinkActive="activa" ariaCurrentWhenActive="page">Trazabilidad</a>
+      }
+      @if (cuenta.capacidades.includes('consultar-almacen')) {
+        <a routerLink="/personal/almacen" routerLinkActive="activa" ariaCurrentWhenActive="page">Almacén</a>
+      }
+      @if (cuenta.capacidades.includes('preparar-requisicion') || cuenta.capacidades.includes('confirmar-requisicion')) {
+        <a routerLink="/personal/requisiciones" routerLinkActive="activa" ariaCurrentWhenActive="page">Requisiciones</a>
+      }
+      @if (cuenta.capacidades.includes('reportes')) {
+        <a routerLink="/personal/reportes" routerLinkActive="activa" ariaCurrentWhenActive="page">Reportes</a>
+      }
+      @if (cuenta.capacidades.includes('despacho')) {
+        <a routerLink="/personal/suministro" routerLinkActive="activa" ariaCurrentWhenActive="page">Suministro</a>
+      }
+      @if (cuenta.capacidades.includes('operar-inventario')) {
+        <a routerLink="/personal/operacion-inventario" routerLinkActive="activa" ariaCurrentWhenActive="page">Operar inventario</a>
+      }
+      @if (cuenta.capacidades.includes('operar-inventario') || cuenta.capacidades.includes('revision-clinica')) {
+        <a routerLink="/personal/incidencias" routerLinkActive="activa" ariaCurrentWhenActive="page">Incidencias</a>
       }
     </nav>
   } @else if (modoDesarrollo && cuenta === null) {
     <nav aria-label="Banco de Sangre">
       <a routerLink="/inventario" routerLinkActive="activa" ariaCurrentWhenActive="page">Inventario</a>
       <a routerLink="/solicitudes" routerLinkActive="activa" ariaCurrentWhenActive="page">Seguimiento de solicitudes</a>
+      <a routerLink="/donadores" routerLinkActive="activa" ariaCurrentWhenActive="page">Donadores (demo)</a>
     </nav>
   }
   @if (cuenta === 'indisponible') {

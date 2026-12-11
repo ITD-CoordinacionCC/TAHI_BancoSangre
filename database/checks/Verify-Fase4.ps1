@@ -881,12 +881,20 @@ IF (SELECT COUNT(*) FROM req.DeliveryUnit du JOIN inv.BloodUnit u ON u.BloodUnit
 
     EjecutarSql "INSERT cat.ComponentType (ComponentCode, DisplayName, IsActive) VALUES ('CATALOGO_INACTIVO', N'Componente de prueba', 0);"
     $consultaDisponibilidad = "$uri/api/demo/disponibilidad?componente="
+    function CodigoHttpGet([string]$direccion, [string]$modulo) {
+        $clienteHttp = [System.Net.Http.HttpClient]::new()
+        try {
+            $clienteHttp.DefaultRequestHeaders.Add('X-Servicio-Simulado', $modulo)
+            $respuestaHttp = $clienteHttp.GetAsync($direccion).GetAwaiter().GetResult()
+            try { return [int]$respuestaHttp.StatusCode } finally { $respuestaHttp.Dispose() }
+        } finally { $clienteHttp.Dispose() }
+    }
     foreach ($componente in @('NO_CATALOGADO', 'CATALOGO_INACTIVO')) {
         $datosSinCatalogo = @{ uidSolicitudOrigen=[Guid]::NewGuid(); uidPaciente=[Guid]::NewGuid()
             componente=$componente; cantidad=1; prioridad='NORMAL' }
         Enviar 'solicitudes' $datosSinCatalogo 400 'quirofano' | Out-Null
-        $disponibilidadInvalida = Invoke-WebRequest "$consultaDisponibilidad$componente" -Headers $h -SkipHttpErrorCheck
-        if ($disponibilidadInvalida.StatusCode -ne 400) { throw "Se aceptó en disponibilidad el componente $componente." }
+        $codigoDisponibilidad = CodigoHttpGet "$consultaDisponibilidad$componente" 'banco-sangre'
+        if ($codigoDisponibilidad -ne 400) { throw "Se aceptó en disponibilidad el componente $componente." }
     }
     $sinExistencias = Invoke-RestMethod "${consultaDisponibilidad}CRIOPRECIPITADO" -Headers $h
     if ($sinExistencias.componente -ne 'CRIOPRECIPITADO' -or $sinExistencias.disponibles -ne 0) {
@@ -927,8 +935,8 @@ VALUES (@id, 'CORRECTION_REQUIRED', 'REJECTED', SYSUTCDATETIME(), NEWID(), N'Rec
     $rechazada = Invoke-RestMethod $rutaRevision -Headers $quirofanoRevision
     if ($rechazada.estado -ne 'rechazada' -or $rechazada.motivo -ne 'Rechazo de prueba de la solicitud ficticia.' -or
         $rechazada.pendientesDeEntrega -ne 0) { throw 'La consulta no devolvió el motivo de rechazo y su saldo.' }
-    $rechazoAjeno = Invoke-WebRequest $rutaRevision -Headers @{ 'X-Servicio-Simulado'='urgencias' } -SkipHttpErrorCheck
-    if ($rechazoAjeno.StatusCode -ne 404) { throw 'Otro módulo pudo consultar el folio rechazado.' }
+    $codigoRechazoAjeno = CodigoHttpGet $rutaRevision 'urgencias'
+    if ($codigoRechazoAjeno -ne 404) { throw 'Otro módulo pudo consultar el folio rechazado.' }
     'Verificados: validación del catálogo activo y motivo vigente en la consulta de corrección o rechazo.'
 
 } finally {

@@ -1,0 +1,44 @@
+<section aria-labelledby="titulo-requisiciones">
+  <div class="vista-cabecera"><h2 id="titulo-requisiciones">Requisiciones a Almacén</h2>
+    <p>Prepara un borrador y comparte su UID con la persona autorizada para confirmarlo.</p></div>
+  @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (mensaje()) { <p class="aviso" role="status">{{ mensaje() }}</p> }
+  @if (puedePreparar()) {
+    <h3>Preparar borrador</h3>
+    <form [formGroup]="form" (ngSubmit)="guardar()">
+      <div class="filtros">
+        <label>UID del borrador <input formControlName="borradorUid" maxlength="36" autocomplete="off" [readOnly]="enviando()" /></label>
+        <label>UID del área solicitante <input formControlName="area" maxlength="36" autocomplete="off" [readOnly]="enviando()" /></label>
+        <label>Prioridad <select formControlName="prioridad" [attr.disabled]="enviando() ? '' : null"><option value="NORMAL">Normal</option><option value="URGENTE">Urgente</option></select></label>
+      </div>
+      <div formArrayName="partidas">
+        @for (partida of form.controls.partidas.controls; track partida; let i = $index) {
+          <fieldset [formGroupName]="i" [disabled]="enviando()">
+            <legend>Insumo {{ i + 1 }}</legend>
+            <div class="filtros">
+              <label>Clave <input formControlName="clave" maxlength="30" autocomplete="off" /></label>
+              <label>Cantidad <input type="number" formControlName="cantidad" min="1" max="2147483647" step="1" /></label>
+              <label>Unidad base <input formControlName="unidadBase" maxlength="20" autocomplete="off" placeholder="Ejemplo: PZA" /></label>
+              @if (form.controls.partidas.length > 1) { <button type="button" (click)="quitar(i)">Quitar insumo</button> }
+            </div>
+          </fieldset>
+        }
+      </div>
+      <div class="filtros">
+        <button type="button" (click)="agregar()" [disabled]="enviando() || form.controls.partidas.length >= 50">Agregar insumo</button>
+        <button type="submit" [disabled]="enviando()">Guardar borrador</button>
+        <button type="button" (click)="nuevo()" [disabled]="enviando()">Nuevo borrador</button>
+      </div>
+    </form>
+    <p>Si una respuesta es incierta, conserva el UID y los datos; puedes volver a escribirlos para reintentar antes de crear otro borrador.</p>
+  }
+  @if (puedeConfirmar()) {
+    <h3>Confirmar borrador</h3>
+    <p>Confirma únicamente el borrador autorizado. Esta acción intenta enviarlo a Almacén.</p>
+    <form class="filtros" [formGroup]="confirmacion" (ngSubmit)="confirmar()">
+      <label>UID del borrador <input formControlName="uid" maxlength="36" autocomplete="off" [readOnly]="enviando()" /></label>
+      <button type="submit" [disabled]="enviando()">Confirmar y enviar</button>
+    </form>
+  }
+  @if (enviando()) { <p role="status">Procesando…</p> }
+</section>

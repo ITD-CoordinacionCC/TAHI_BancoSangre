@@ -1,0 +1,25 @@
+<section aria-labelledby="titulo-almacen">
+  <div class="vista-cabecera">
+    <h2 id="titulo-almacen">Consulta de insumos</h2>
+    <p>Consulta las existencias registradas por Almacén.</p>
+  </div>
+  <form class="filtros" [formGroup]="formulario" (ngSubmit)="consultar()">
+    <label for="clave-insumo">Clave del insumo</label>
+    <input id="clave-insumo" type="text" formControlName="clave" maxlength="30" autocomplete="off"
+      placeholder="Ejemplo: BOL-RECOL-450" />
+    <button type="submit" [disabled]="consultando()">Consultar</button>
+  </form>
+  @if (consultando()) { <p role="status">Consultando Almacén…</p> }
+  @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (resultado(); as dato) {
+    @if (dato.tipo === 'sin-coincidencias') {
+      <p class="aviso" role="status">No se encontraron registros para {{ dato.clave }}. Confirma la clave y el almacén antes de concluir que no hay existencias.</p>
+    } @else {
+      <dl class="metricas" aria-label="Existencia consultada">
+        <div><dt>Insumo</dt><dd>{{ dato.clave }}</dd></div>
+        <div><dt>Existencia disponible</dt><dd>{{ dato.cantidad }}{{ dato.unidad ? ' ' + dato.unidad : '' }}</dd></div>
+      </dl>
+      @if (!dato.unidad) { <p>Almacén no informó la unidad de medida.</p> }
+    }
+  }
+</section>

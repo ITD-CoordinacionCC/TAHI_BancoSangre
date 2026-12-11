@@ -1,0 +1,26 @@
+<section aria-labelledby="titulo-reportes">
+  <div class="vista-cabecera"><h2 id="titulo-reportes">Reportes</h2><p>Consulta demanda de componentes y consumo por módulo en un periodo.</p></div>
+  <form class="filtros" [formGroup]="formulario" (ngSubmit)="consultar()">
+    <label>Desde (hora local) <input type="datetime-local" formControlName="desde" /></label>
+    <label>Hasta (hora local) <input type="datetime-local" formControlName="hasta" /></label>
+    <button type="submit" [disabled]="cargando()">Consultar reportes</button>
+  </form>
+  @if (cargando()) { <p role="status">Consultando reportes…</p> }
+  @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (resultado(); as datos) {
+    <h3>Demanda por componente</h3>
+    @if (datos.demanda.length === 0) { <p>No hay datos de demanda para el periodo.</p> }
+    @else { <div class="tabla-scroll" tabindex="0" role="region" aria-label="Demanda por componente"><table>
+      <thead><tr><th>Componente</th><th>Solicitadas</th><th>Entregadas</th><th>Pendientes</th></tr></thead>
+      <tbody>@for (fila of datos.demanda; track fila.componente) { <tr><td>{{ nombreComponente(fila.componente) }}</td>
+        <td>{{ fila.solicitadas }}</td><td>{{ fila.entregadas }}</td><td>{{ fila.pendientes }}</td></tr> }</tbody>
+    </table></div> }
+    <h3>Consumo por módulo</h3>
+    @if (datos.consumo.length === 0) { <p>No hay datos de consumo para el periodo.</p> }
+    @else { <div class="tabla-scroll" tabindex="0" role="region" aria-label="Consumo por módulo"><table>
+      <thead><tr><th>Módulo</th><th>Entregadas</th><th>Devoluciones recibidas</th><th>Transfundidas</th></tr></thead>
+      <tbody>@for (fila of datos.consumo; track fila.modulo) { <tr><td>{{ fila.modulo }}</td><td>{{ fila.entregadas }}</td>
+        <td>{{ fila.devueltasRecibidas }}</td><td>{{ fila.transfundidas }}</td></tr> }</tbody>
+    </table></div> }
+  }
+</section>

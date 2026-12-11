@@ -42,6 +42,18 @@ export class App implements OnInit {
           void this.router.navigateByUrl('/personal/solicitudes');
         } else if (esCuenta(cuenta) && cuenta.capacidades.includes('consulta-inventario')) {
           void this.router.navigateByUrl('/personal/inventario');
+        } else if (esCuenta(cuenta) && cuenta.capacidades.includes('consultar-almacen')) {
+          void this.router.navigateByUrl('/personal/almacen');
+        } else if (esCuenta(cuenta) && (cuenta.capacidades.includes('preparar-requisicion') || cuenta.capacidades.includes('confirmar-requisicion'))) {
+          void this.router.navigateByUrl('/personal/requisiciones');
+        } else if (esCuenta(cuenta) && cuenta.capacidades.includes('reportes')) {
+          void this.router.navigateByUrl('/personal/reportes');
+        } else if (esCuenta(cuenta) && cuenta.capacidades.includes('despacho')) {
+          void this.router.navigateByUrl('/personal/suministro');
+        } else if (esCuenta(cuenta) && cuenta.capacidades.includes('operar-inventario')) {
+          void this.router.navigateByUrl('/personal/operacion-inventario');
+        } else if (esCuenta(cuenta) && cuenta.capacidades.includes('revision-clinica')) {
+          void this.router.navigateByUrl('/personal/incidencias');
         } else if (cuenta === null && this.modoDesarrollo) {
           void this.router.navigateByUrl('/inventario');
         }

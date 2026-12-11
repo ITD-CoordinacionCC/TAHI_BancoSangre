@@ -1,0 +1,42 @@
+<section aria-labelledby="titulo-incidencias">
+  <div class="vista-cabecera"><h2 id="titulo-incidencias">Incidencias de conservación</h2>
+    <p>Registra lo ocurrido y las decisiones autorizadas. La API valida cada operación.</p></div>
+  <p>Conserva el UID y los mismos datos si necesitas reintentar. Usa un UID nuevo solo para otra operación.</p>
+  @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (mensaje()) { <p class="aviso" role="status">{{ mensaje() }}</p> }
+  @if (procesando()) { <p role="status">Procesando…</p> }
+  @if (puedeOperar()) {
+    <h3>Registrar incidencia</h3>
+    <form [formGroup]="incidencia" (ngSubmit)="guardarIncidencia()"><fieldset [disabled]="procesando()"><legend>Datos de incidencia</legend>
+      <div class="filtros"><label>Incidencia UID <input formControlName="uid" maxlength="36" /></label>
+        <label>Equipo UID <input formControlName="equipo" maxlength="36" /></label>
+        <label>Tipo <select formControlName="tipo"><option value="TEMPERATURE">Temperatura</option><option value="POWER_FAILURE">Falla eléctrica</option>
+          <option value="EQUIPMENT_FAILURE">Falla del equipo</option><option value="SENSOR_FAILURE">Falla del sensor</option><option value="OTHER">Otro</option></select></label>
+        <label>Descripción <input formControlName="descripcion" maxlength="500" /></label></div>
+      <label>UID de unidades afectadas, uno por línea o separados por coma <textarea formControlName="unidades" rows="4" maxlength="3800"></textarea></label>
+      <p><button type="submit">Registrar incidencia</button> <button type="button" (click)="nueva('incidencia')">Nuevo UID</button></p>
+    </fieldset></form>
+    <h3>Confirmar respaldo</h3>
+    <form [formGroup]="respaldo" (ngSubmit)="guardarRespaldo()"><fieldset [disabled]="procesando()"><legend>Datos del respaldo</legend><div class="filtros">
+      <label>Incidencia UID <input formControlName="incidencia" maxlength="36" /></label>
+      <label>Operación UID <input formControlName="operacion" maxlength="36" /></label>
+      <label>Resultado <select formControlName="resultado"><option value="ACTIVE">Activo</option><option value="FAILED">Fallido</option></select></label>
+      <label>¿Equipo recuperado? <select formControlName="recuperado"><option value="no">No</option><option value="si">Sí</option></select></label>
+      <label>Evidencia <input formControlName="evidencia" maxlength="500" /></label>
+      <button type="submit">Registrar respaldo</button><button type="button" (click)="nueva('respaldo')">Nuevo UID</button>
+    </div></fieldset></form>
+  }
+  @if (puedeResolver()) {
+    <h3>Resolución de una unidad</h3>
+    <p>Registra la decisión del personal autorizado conforme al protocolo aplicable.</p>
+    <form [formGroup]="resolucion" (ngSubmit)="guardarResolucion()"><fieldset [disabled]="procesando()"><legend>Datos de resolución</legend><div class="filtros">
+      <label>Incidencia UID <input formControlName="incidencia" maxlength="36" /></label>
+      <label>Unidad UID <input formControlName="unidad" maxlength="36" /></label>
+      <label>Operación UID <input formControlName="operacion" maxlength="36" /></label>
+      <label>Decisión <select formControlName="disposicion"><option value="MANTENER_BLOQUEO">Mantener bloqueo</option>
+        <option value="LEVANTAR_BLOQUEO">Levantar bloqueo</option><option value="BAJA">Dar de baja</option></select></label>
+      <label>Evidencia <input formControlName="evidencia" maxlength="500" /></label>
+      <button type="submit">Registrar resolución</button><button type="button" (click)="nueva('resolucion')">Nuevo UID</button>
+    </div></fieldset></form>
+  }
+</section>
