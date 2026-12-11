@@ -247,6 +247,20 @@ public static class AplicacionWeb
         if (proxyConfiable is not null)
             app.UseForwardedHeaders();
 
+        if (integracion is not null && builder.Configuration.GetValue<bool>("Documentacion:Habilitada"))
+        {
+            app.UseSwaggerUI(opciones =>
+            {
+                opciones.DocumentTitle = "Integración de Banco de Sangre";
+                opciones.SwaggerEndpoint("./banco-sangre.openapi.yml", "Banco de Sangre");
+                opciones.ConfigObject.PersistAuthorization = false;
+                opciones.ConfigObject.ValidatorUrl = "none";
+            });
+            app.MapGet("/swagger/banco-sangre.openapi.yml", () => Results.Stream(
+                typeof(AplicacionWeb).Assembly.GetManifestResourceStream("BancoSangre.ContratoHospitalario")!,
+                "application/yaml"));
+        }
+
         if (desarrollo && ((!operacionesPersonal && integracion is null) ||
             builder.Configuration.GetValue<bool>("Integracion:PermitirDemoLocal")))
         {
