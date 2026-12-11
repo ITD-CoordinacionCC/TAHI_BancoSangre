@@ -3,7 +3,7 @@ info:
   title: "Integración de Banco de Sangre"
   version: "0.2.0"
   description: >-
-    Contrato con Urgencias, Quirófano y Piso Hospitalario.
+    Contrato con Urgencias, Quirófano y Piso Hospitalario y operaciones del personal para requisiciones de insumos.
     La guía de integración de fase 5 enumera las rutas implementadas y sus permisos.
 security:
   -
@@ -17,6 +17,14 @@ tags:
     name: "Entregas"
   -
     name: "Hemovigilancia"
+  -
+    name: "Almacén"
+    description: >-
+      CU-39 y CU-42 para el personal de Banco de Sangre.
+      Abre [Iniciar sesión con SEG](/api/personal/inicio) en el mismo navegador.
+      Consulta la sesión de personal y usa su tokenCsrf en el encabezado X-BS-CSRF de las escrituras.
+      El navegador envía la cookie de sesión automáticamente.
+      Las rutas de insumos y requisiciones requieren operaciones de personal e integración con Almacén habilitadas.
 paths:
   "/api/v1/disponibilidad":
     get:
@@ -557,14 +565,251 @@ paths:
           "$ref": "#/components/responses/Limite"
         "503":
           "$ref": "#/components/responses/Indisponible"
+  "/api/personal/sesion":
+    get:
+      operationId: "consultarSesionPersonal"
+      tags:
+        - "Almacén"
+      summary: "Consultar sesión de personal y token CSRF"
+      description: "Inicia sesión en /api/personal/inicio y consulta esta ruta en el mismo navegador."
+      security:
+        - SesionPersonal: []
+      responses:
+        "200":
+          description: "Sesión vigente. Copia tokenCsrf para las operaciones de escritura."
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["personalUuid", "roles", "capacidades", "tokenCsrf"]
+                properties:
+                  personalUuid: { type: "string", format: "uuid" }
+                  nombre: { type: ["string", "null"] }
+                  roles:
+                    type: "array"
+                    items: { type: "string" }
+                  capacidades:
+                    type: "array"
+                    items: { type: "string" }
+                  tokenCsrf: { type: "string" }
+        "401":
+          description: "Se requiere una sesión de personal de Banco de Sangre."
+        "403":
+          description: "El usuario o el origen de la solicitud no está autorizado."
+        "429":
+          description: "Se alcanzó el límite de peticiones."
+  "/api/personal/almacen/insumos/{clave}":
+    get:
+      operationId: "consultarExistenciasDeAlmacen"
+      tags:
+        - "Almacén"
+      summary: "CU-39 Consultar existencias de un insumo"
+      description: "Consulta por clave de Almacén con la unidad y la ubicación configuradas en el servidor. Requiere el permiso consultar-almacen."
+      security:
+        - SesionPersonal: []
+      parameters:
+        - name: "clave"
+          in: "path"
+          required: true
+          schema: { type: "string", minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
+          example: "BOL-RECOL-450"
+      responses:
+        "200":
+          description: "Existencias confirmadas, incluso cero, o consulta sin coincidencias."
+          content:
+            "application/json":
+              schema:
+                oneOf:
+                  - type: "object"
+                    required: ["estado", "disponibles", "unidadMedida"]
+                    properties:
+                      estado: { type: "integer", const: 0, description: "Confirmada." }
+                      disponibles: { type: "number", minimum: 0 }
+                      unidadMedida: { type: ["string", "null"] }
+                  - type: "object"
+                    required: ["estado"]
+                    properties:
+                      estado: { type: "string", const: "sinCoincidencias" }
+              examples:
+                Confirmada:
+                  value: { estado: 0, disponibles: 0, unidadMedida: null }
+                SinCoincidencias:
+                  value: { estado: "sinCoincidencias" }
+        "400":
+          description: "La clave del insumo es inválida."
+        "401":
+          description: "Se requiere una sesión de personal de Banco de Sangre."
+        "403":
+          description: "El usuario no tiene permiso para consultar Almacén o el origen no está autorizado."
+        "404":
+          description: "Almacén no encontró el insumo o la ruta no está habilitada."
+        "429":
+          description: "Se alcanzó el límite de peticiones."
+        "502":
+          description: "Almacén denegó la consulta."
+        "503":
+          description: "La consulta a Almacén no está disponible."
+  "/api/personal/almacen/borradores/{uid}":
+    put:
+      operationId: "guardarBorradorDeRequisicion"
+      tags:
+        - "Almacén"
+      summary: "CU-42 Guardar un borrador de requisición"
+      description: "Crea o edita un borrador local mientras siga editable. Requiere el permiso preparar-requisicion."
+      security:
+        - SesionPersonal: []
+          TokenCsrf: []
+      parameters:
+        - "$ref": "#/components/parameters/UidBorradorAlmacen"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["areaSolicitanteId", "partidas"]
+              properties:
+                areaSolicitanteId:
+                  type: "string"
+                  format: "uuid"
+                  description: "Usa el UUID de área habilitado por Almacén para el ambiente de pruebas."
+                prioridad:
+                  type: "string"
+                  enum: ["NORMAL", "URGENTE"]
+                  default: "NORMAL"
+                partidas:
+                  type: "array"
+                  minItems: 1
+                  maxItems: 50
+                  description: "Incluye cada clave una sola vez."
+                  items:
+                    type: "object"
+                    required: ["clave", "cantidad", "unidadBase"]
+                    properties:
+                      clave: { type: "string", minLength: 1, maxLength: 30 }
+                      cantidad: { type: "integer", minimum: 1 }
+                      unidadBase: { type: "string", minLength: 1, maxLength: 20 }
+            example:
+              areaSolicitanteId: "40000000-0000-4000-8000-000000000002"
+              prioridad: "NORMAL"
+              partidas:
+                - clave: "BOL-RECOL-450"
+                  cantidad: 20
+                  unidadBase: "PZA"
+      responses:
+        "200":
+          description: "Borrador guardado en Banco de Sangre. La requisición se envía al confirmarlo."
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["borradorId"]
+                properties:
+                  borradorId: { type: "string", format: "uuid" }
+        "400":
+          description: "Cuerpo inválido o encabezado CSRF ausente o inválido. El UUID de área del ejemplo es ficticio."
+        "401":
+          description: "Se requiere una sesión de personal de Banco de Sangre."
+        "403":
+          description: "El usuario no tiene permiso para preparar requisiciones o el origen no está autorizado."
+        "409":
+          description: "El borrador ya no es editable o existe un conflicto."
+        "429":
+          description: "Se alcanzó el límite de peticiones."
+        "503":
+          description: "La base de datos no está disponible."
+  "/api/personal/almacen/borradores/{uid}/confirmacion":
+    post:
+      operationId: "confirmarRequisicionDeAlmacen"
+      tags:
+        - "Almacén"
+      summary: "CU-42 Confirmar y enviar la requisición a Almacén"
+      description: >-
+        Congela el borrador y envía su contenido a Almacén.
+        Si el resultado queda pendiente, reintenta la confirmación con el mismo UID.
+        Un borrador registrado conserva el mismo ID y folio de Almacén.
+        Requiere el permiso confirmar-requisicion.
+      security:
+        - SesionPersonal: []
+          TokenCsrf: []
+      parameters:
+        - "$ref": "#/components/parameters/UidBorradorAlmacen"
+      responses:
+        "200":
+          description: "Requisición registrada. Devuelve el acuse de Almacén."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseRequisicionAlmacen"
+        "202":
+          description: "Confirmación pendiente. El borrador queda congelado para el reintento."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseRequisicionAlmacen"
+        "400":
+          description: "Datos de entrada inválidos o encabezado CSRF ausente o inválido."
+        "401":
+          description: "Se requiere una sesión de personal de Banco de Sangre."
+        "403":
+          description: "El usuario no tiene permiso para confirmar requisiciones o el origen no está autorizado."
+        "404":
+          description: "El borrador no existe o la ruta no está habilitada."
+        "409":
+          description: "La requisición requiere revisión o hay un conflicto con el borrador."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseRequisicionAlmacen"
+            "application/problem+json":
+              schema:
+                type: "object"
+                properties:
+                  status: { type: "integer", const: 409 }
+                  title: { type: "string" }
+        "429":
+          description: "Se alcanzó el límite de peticiones."
+        "503":
+          description: "La base de datos no está disponible."
 components:
+  parameters:
+    UidBorradorAlmacen:
+      name: "uid"
+      in: "path"
+      required: true
+      description: "UUID del borrador. Conserva este valor entre el guardado y la confirmación."
+      schema: { type: "string", format: "uuid" }
   securitySchemes:
     ServicioBearer:
       type: "http"
       scheme: "bearer"
       bearerFormat: "JWT"
-      description: "Token de acceso at+jwt firmado por el emisor configurado. El módulo se identifica por el claim sub y sus permisos por scope."
+      description: "Token de servicio RS256 emitido por SEG. Banco de Sangre identifica al módulo por el cliente y los claims firmados y aplica su matriz de permisos local."
+    SesionPersonal:
+      type: "apiKey"
+      in: "cookie"
+      name: "__Host-bs-personal"
+      description: >-
+        Cookie HttpOnly emitida al iniciar sesión con SEG.
+        En laboratorio HTTP local la cookie se llama bs-personal.
+        El navegador gestiona la cookie de sesión.
+    TokenCsrf:
+      type: "apiKey"
+      in: "header"
+      name: "X-BS-CSRF"
+      description: "En Authorize, introduce el tokenCsrf obtenido con GET /api/personal/sesion de esta misma sesión."
   schemas:
+    AcuseRequisicionAlmacen:
+      type: "object"
+      required: ["borradorId", "estado", "almacenId", "folio"]
+      properties:
+        borradorId: { type: "string", format: "uuid" }
+        estado:
+          type: "integer"
+          enum: [0, 1, 2]
+          description: "0 = pendiente de confirmación, 1 = registrada, 2 = requiere revisión."
+        almacenId: { type: ["string", "null"], format: "uuid" }
+        folio: { type: ["string", "null"] }
     Problema:
       type: "object"
       required:
