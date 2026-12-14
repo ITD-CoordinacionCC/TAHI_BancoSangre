@@ -28,7 +28,7 @@
       }</tbody>
     </table></div> }
   }
-  @if (puede('evaluar-donador')) {
+  @if (!personal || puede('evaluar-donador')) {
   <h3>Registrar evaluación</h3>
   <form [formGroup]="evaluacion" (ngSubmit)="evaluar()">
     <div class="filtros">
@@ -39,7 +39,7 @@
     <p><button type="submit" [disabled]="procesando()">Registrar evaluación</button></p>
   </form>
   }
-  @if (puede('gestion-donadores')) {
+  @if (!personal || puede('gestion-donadores')) {
   <h3>Registrar extracción</h3>
   <p>Indica una extracción ya terminada cuyo inicio sea posterior a la evaluación. Si una respuesta falla, consulta el historial antes de volver a enviarla.</p>
   <form [formGroup]="extraccion" (ngSubmit)="extraer()">
@@ -54,6 +54,34 @@
     </div>
     <p>Para una extracción incompleta o detenida, indica la incidencia y el destino.</p>
     <button type="submit" [disabled]="procesando()">Registrar extracción</button>
+  </form>
+  }
+  @if (!personal) {
+  <h3>Registrar muestra ficticia</h3>
+  <p>La muestra queda vinculada a la donación de prueba. El UID se genera automáticamente.</p>
+  <form [formGroup]="muestra" (ngSubmit)="guardarMuestra()">
+    <div class="filtros">
+      <label>UID de donación <input formControlName="donacionUid" maxlength="36" autocomplete="off" /></label>
+      <label>UID de muestra <input formControlName="muestraUid" maxlength="36" autocomplete="off" /></label>
+      <label>Recolección (hora local) <input type="datetime-local" formControlName="fecha" step="1" /></label>
+    </div>
+    <button type="submit" [disabled]="procesando()">Registrar muestra</button>
+  </form>
+  <h3>Registrar resultado ficticio de laboratorio</h3>
+  <p>Para grupo ABO y Rh registra cada prueba por separado usando los códigos habilitados en el catálogo. Este resultado no verifica el grupo de una unidad ni la deja disponible.</p>
+  <form [formGroup]="resultado" (ngSubmit)="guardarResultado()">
+    <div class="filtros">
+      <label>UID de muestra <input formControlName="muestraUid" maxlength="36" autocomplete="off" /></label>
+      <label>Código de prueba <input formControlName="prueba" maxlength="40" autocomplete="off" placeholder="Código del catálogo" (input)="resultado.controls.resultado.setValue('')" /></label>
+      @if (resultado.controls.prueba.value.toUpperCase() === 'DEMO_ABO') {
+        <label>Grupo ABO ficticio <select formControlName="resultado"><option value="">Selecciona un grupo</option><option value="O">O</option><option value="A">A</option><option value="B">B</option><option value="AB">AB</option></select></label>
+      } @else if (resultado.controls.prueba.value.toUpperCase() === 'DEMO_RH') {
+        <label>Factor Rh ficticio <select formControlName="resultado"><option value="">Selecciona un factor</option><option value="POS">Positivo</option><option value="NEG">Negativo</option></select></label>
+      } @else {
+        <label>Resultado <input formControlName="resultado" maxlength="40" autocomplete="off" placeholder="Código de resultado" /></label>
+      }
+    </div>
+    <button type="submit" [disabled]="procesando()">Registrar resultado</button>
   </form>
   }
 </section>
