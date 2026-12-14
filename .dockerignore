@@ -1,0 +1,16 @@
+**
+!TAHI_BancoSangre/
+!TAHI_BancoSangre/**
+!TAHI_BancoSangre.Aplicacion/
+!TAHI_BancoSangre.Aplicacion/**
+!TAHI_BancoSangre.Dominio/
+!TAHI_BancoSangre.Dominio/**
+!TAHI_BancoSangre.Infraestructura/
+!TAHI_BancoSangre.Infraestructura/**
+**/bin/
+**/obj/
+**/.env*
+**/secrets.json
+**/*.pfx
+**/*.pem
+**/*.key
