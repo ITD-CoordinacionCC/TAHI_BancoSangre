@@ -7,6 +7,8 @@
 !TAHI_BancoSangre.Dominio/**
 !TAHI_BancoSangre.Infraestructura/
 !TAHI_BancoSangre.Infraestructura/**
+!docs/
+!docs/banco-sangre.openapi.yml
 **/bin/
 **/obj/
 **/.env*

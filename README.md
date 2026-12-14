@@ -2,9 +2,15 @@
 
 Sistema de gestión y procesos del área de banco de sangre.
 
-## Fase 2
+## Estado actual
 
-La API ASP.NET Core .NET 10 continúa la base de fase 1 y presenta el primer recorrido de fase 2: registro y consulta de donadores, ingreso y consulta de inventario, y recepción y consulta de solicitudes. La solución separa Dominio, Aplicación, Infraestructura y API. Los casos usan CQRS, MediatR y adaptadores en memoria con datos ficticios. La demostración se habilita en Development y restringe las operaciones al equipo local. Los datos se reinician al detener la API.
+La solución incluye una API ASP.NET Core con .NET 10, una interfaz Angular y persistencia en SQL Server. Separa Dominio, Aplicación, Infraestructura y API, y usa CQRS y MediatR. Permite gestionar donadores, inventario, solicitudes, laboratorio, suministro e integración con otros módulos. El acceso del personal y de los servicios se integra con Seguridad (SEG).
+
+La configuración local puede usar SQL Server, una réplica de lectura para estadísticas y datos ficticios. La disponibilidad, las reservas y los despachos se comprueban en la primaria. Para configurar persistencia, migraciones, caducidad y réplica consulta la [guía de base de datos](database/README.md); para permisos y contratos, consulta la [guía de integración](docs/integracion-fase5.md). Los protocolos y credenciales de laboratorio no representan una autorización clínica ni la configuración de producción.
+
+Los ejemplos siguientes describen las rutas de demostración de las primeras fases. Son independientes de la interfaz Angular y emplean identidades simuladas; no son las rutas de integración hospitalaria autenticadas.
+
+## Demostración de fases iniciales
 
 ### Ejecución local
 
@@ -16,7 +22,7 @@ dotnet run --project TAHI_BancoSangre --no-launch-profile -- --environment Devel
 
 ### Casos disponibles en la API
 
-Las operaciones de prueba están bajo `http://localhost:5080/api/demo`. La interfaz Angular queda para una fase posterior.
+Las operaciones de demostración están bajo `http://localhost:5080/api/demo`. La interfaz Angular se encuentra en `frontend` y usa las rutas autenticadas de personal cuando está configurada con SEG.
 
 | Caso | Operación | Datos de prueba |
 |---|---|---|
@@ -49,13 +55,13 @@ $acuse = Invoke-RestMethod -Method Post -Uri "$api/solicitudes" -Headers $cabece
 Invoke-RestMethod -Uri "$api/solicitudes/$($acuse.folio)" -Headers $cabecera
 ```
 
-El folio confirma recepción, no una reserva ni una entrega. Este ejemplo no vincula donación, unidad y paciente; cada recorrido demuestra su propia operación. La cabecera es solo una simulación y los datos desaparecen al detener la API. No utilizar esta demostración con datos reales.
+El folio confirma recepción, no una reserva ni una entrega. Este ejemplo no vincula donación, unidad y paciente; cada recorrido demuestra su propia operación. La cabecera es solo una simulación. Si se usa el adaptador en memoria, sus datos desaparecen al detener la API; con SQL configurado, los datos persisten. No utilizar esta demostración con datos reales.
 
 ## Fase 3
 
 El recorrido local de suministro registra adicionales, consulta disponibilidad, libera o bloquea unidades, registra cruces simulados, administra reservas y conserva el folio de entrega al reintentar un despacho. Disponibilidad considera unidades vigentes con estado disponible. Se puede filtrar por componente, grupo y Rh.
 
-El solicitante utiliza su módulo simulado para acceder a su folio y sus entregas. El valor `banco-sangre` en `X-Servicio-Simulado` identifica al operador de la demo para las operaciones bajo `/api/demo/suministro`. El operador registra de forma explícita la liberación, la incidencia y el resultado ficticio de cruce. La exclusión de reservas simultáneas usa el mismo bloqueo en memoria que el inventario y las solicitudes.
+El solicitante utiliza su módulo simulado para acceder a su folio y sus entregas. El valor `banco-sangre` en `X-Servicio-Simulado` identifica al operador de la demo para las operaciones bajo `/api/demo/suministro`. El operador registra de forma explícita la liberación, la incidencia y el resultado ficticio de cruce. El adaptador en memoria usa un bloqueo compartido; con SQL Server la exclusión de reservas simultáneas se aplica en la base primaria.
 
 ### Demostrar bloqueo, reemplazo y entrega
 
@@ -132,4 +138,4 @@ La [guía de persistencia de fase 4](database/README.md) describe la configuraci
 
 CQRS, consultas con MediatR, réplica de lectura y auditoría de código son requisitos. SOLID, Clean Code y las condiciones de seguridad se aplican a cada entrega. El contexto distingue los acuerdos técnicos de los puntos pendientes con otros módulos y del diseño de infraestructura.
 
-Con la conexión de SQL Server configurada, la demostración local comparte persistencia entre donadores, inventario, solicitudes y suministro. La topología y la réplica de integración siguen pendientes.
+Con la conexión de SQL Server configurada, la demostración local comparte persistencia entre donadores, inventario, solicitudes y suministro. La réplica de lectura requiere configuración y verificación en cada entorno.

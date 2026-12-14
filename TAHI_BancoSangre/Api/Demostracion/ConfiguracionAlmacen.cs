@@ -1,4 +1,6 @@
 using System.Net.Http.Headers;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using TAHI_BancoSangre.Api.Integracion;
 using TAHI_BancoSangre.Aplicacion.Almacen;
 using TAHI_BancoSangre.Infraestructura.Almacen;
@@ -23,7 +25,28 @@ internal static class ConfiguracionAlmacen
         {
             cliente.BaseAddress = destino;
             cliente.Timeout = TimeSpan.FromSeconds(10);
-        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        }).ConfigurePrimaryHttpMessageHandler(() =>
+        {
+            var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false };
+            var autoridad = configuracion["CertificadoAutoridadLaboratorio"];
+            if (!string.IsNullOrWhiteSpace(autoridad))
+            {
+                if (!builder.Environment.IsDevelopment() || !destino.IsLoopback)
+                    throw new InvalidOperationException("La autoridad de laboratorio requiere Development y Almacén en loopback.");
+                var raiz = X509Certificate2.CreateFromPem(File.ReadAllText(autoridad));
+                handler.ServerCertificateCustomValidationCallback = (_, certificado, _, errores) =>
+                {
+                    if (certificado is null || (errores & (SslPolicyErrors.RemoteCertificateNameMismatch |
+                        SslPolicyErrors.RemoteCertificateNotAvailable)) != 0) return false;
+                    using var cadena = new X509Chain();
+                    cadena.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+                    cadena.ChainPolicy.CustomTrustStore.Add(raiz);
+                    cadena.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                    return cadena.Build(certificado);
+                };
+            }
+            return handler;
+        });
 
         switch (configuracion["Autenticacion"] ?? "TokenFijo")
         {

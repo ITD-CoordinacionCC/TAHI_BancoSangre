@@ -9,6 +9,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="TAHI_BancoSangre.Tests" />
+    <EmbeddedResource Include="..\docs\banco-sangre.openapi.yml" LogicalName="BancoSangre.ContratoHospitalario" />
+    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.12" />
     <ProjectReference Include="..\TAHI_BancoSangre.Aplicacion\TAHI_BancoSangre.Aplicacion.csproj" />
