@@ -54,9 +54,17 @@ internal static class EndpointsHospitalarios
 
         string Modulo(HttpContext contexto) => seguridad.Obtener(contexto.User)!.Modulo;
 
-        rutas.MapGet("/disponibilidad", async (string? componente, ISender sender, CancellationToken token) =>
-            Results.Ok(await sender.Send(new ConsultarDisponibilidad(componente, null, null), token)))
-            .RequireAuthorization(SeguridadServicios.Leer);
+        rutas.MapGet("/disponibilidad", async (string? componente, string? grupo, string? rh,
+            ISender sender, CancellationToken token) =>
+        {
+            var disponibilidad = await sender.Send(new ConsultarDisponibilidad(componente, grupo, rh), token);
+            return Results.Ok(new
+            {
+                disponibilidad.Componente,
+                disponibilidad.Disponibles,
+                ConsultadoEn = disponibilidad.ConsultadoEn.UtcDateTime
+            });
+        }).RequireAuthorization(SeguridadServicios.Leer);
 
         rutas.MapPost("/solicitudes", async (NuevaSolicitud datos, HttpContext ctx, ISender sender, CancellationToken token) =>
             Acuse(await sender.Send(new RecibirSolicitud(Modulo(ctx), datos), token)))
