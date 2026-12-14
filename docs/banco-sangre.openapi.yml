@@ -1,0 +1,1157 @@
+openapi: "3.1.1"
+info:
+  title: "Integración de Banco de Sangre"
+  version: "0.2.0"
+  description: >-
+    Contrato con Urgencias, Quirófano y Piso Hospitalario y operaciones del personal para requisiciones de insumos.
+    La guía de integración de fase 5 enumera las rutas implementadas y sus permisos.
+security:
+  -
+    ServicioBearer: []
+tags:
+  -
+    name: "Inventario"
+  -
+    name: "Solicitudes"
+  -
+    name: "Entregas"
+  -
+    name: "Hemovigilancia"
+  -
+    name: "Almacén"
+    description: >-
+      CU-39 y CU-42 para el personal de Banco de Sangre.
+      Abre [Iniciar sesión con SEG](/api/personal/inicio) en el mismo navegador.
+      Consulta la sesión de personal y usa su tokenCsrf en el encabezado X-BS-CSRF de las escrituras.
+      El navegador envía la cookie de sesión automáticamente.
+      Las rutas de insumos y requisiciones requieren operaciones de personal e integración con Almacén habilitadas.
+paths:
+  "/api/v1/disponibilidad":
+    get:
+      operationId: "consultarDisponibilidad"
+      tags:
+        - "Inventario"
+      summary: "CU-20 Consultar disponibilidad vigente"
+      description: "Consulta el conteo de un componente activo, con filtros opcionales por grupo y Rh. Un código de componente desconocido o inactivo devuelve 400. La consulta conserva las reservas existentes."
+      parameters:
+        -
+          name: "componente"
+          in: "query"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+        -
+          name: "grupo"
+          in: "query"
+          schema:
+            type: "string"
+            enum: ["O", "A", "B", "AB"]
+        -
+          name: "rh"
+          in: "query"
+          schema:
+            type: "string"
+            enum: ["POSITIVO", "NEGATIVO"]
+      responses:
+        "200":
+          description: "Conteo vigente, que puede ser cero."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Disponibilidad"
+              example:
+                componente: "ERITROCITOS"
+                disponibles: 1
+                consultadoEn: "2026-12-09T15:00:00Z"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/solicitudes":
+    post:
+      operationId: "crearSolicitud"
+      tags:
+        - "Solicitudes"
+      summary: "CU-21 y CU-41 Registrar solicitud inicial"
+      description: "Admite solicitudes ordinarias o urgentes con la prioridad acordada. El UID de solicitud se interpreta dentro del módulo autenticado."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/NuevaSolicitud"
+            example:
+              uidSolicitudOrigen: "20000000-0000-4000-8000-000000000001"
+              uidPaciente: "30000000-0000-4000-8000-000000000001"
+              componente: "ERITROCITOS"
+              cantidad: 2
+              prioridad: "URGENTE"
+              uidTriage: "40000000-0000-4000-8000-000000000001"
+      responses:
+        "200":
+          description: "Reenvío idéntico, con el folio original."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseSolicitud"
+              example:
+                folio: "SOL-1043"
+                estado: "recibida"
+        "201":
+          description: "Solicitud registrada."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseSolicitud"
+              example:
+                folio: "SOL-1043"
+                estado: "recibida"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/solicitudes/{folio}/adicionales":
+    post:
+      operationId: "registrarAdicional"
+      tags:
+        - "Solicitudes"
+      summary: "CU-41 Registrar un pedido complementario"
+      description: "Hereda el UID del paciente del folio original. Usa un UID de solicitud propio y conserva las entregas previas."
+      parameters:
+        -
+          name: "folio"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/NuevaSolicitudAdicional"
+            example:
+              uidSolicitudOrigen: "20000000-0000-4000-8000-000000000002"
+              componente: "ERITROCITOS"
+              cantidad: 2
+              prioridad: "URGENTE"
+      responses:
+        "200":
+          description: "Reenvío idéntico, con el folio del adicional existente."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseAdicional"
+              example:
+                folio: "SOL-1044"
+                folioOriginal: "SOL-1043"
+                estado: "recibida"
+        "201":
+          description: "Adicional registrado."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseAdicional"
+              example:
+                folio: "SOL-1044"
+                folioOriginal: "SOL-1043"
+                estado: "recibida"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/solicitudes/{folio}":
+    get:
+      operationId: "consultarSolicitud"
+      tags:
+        - "Solicitudes"
+      summary: "CU-22 Consultar estado y saldo de una solicitud"
+      parameters:
+        -
+          name: "folio"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+      responses:
+        "200":
+          description: "Estado y cantidades de este folio."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/EstadoSolicitud"
+              example:
+                folio: "SOL-1044"
+                folioOriginal: "SOL-1043"
+                estado: "en_revision"
+                solicitadas: 2
+                reservadas: 1
+                entregadas: 0
+                pendientesDeEntrega: 2
+                canceladas: 0
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+    patch:
+      operationId: "modificarSolicitud"
+      tags: ["Solicitudes"]
+      summary: "CU-23 Modificar cantidad y prioridad"
+      description: "Una reducción respeta las unidades entregadas o reservadas. Una solicitud que requería corrección vuelve a revisión. Requiere el permiso banco-sangre.solicitudes y pertenecer al módulo autenticado."
+      parameters:
+        - name: "folio"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            pattern: "^[Ss][Oo][Ll]-[0-9a-fA-F]{32}$"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: [idOperacionOrigen, motivo, cantidad, prioridad]
+              properties:
+                idOperacionOrigen:
+                  type: "string"
+                  format: "uuid"
+                motivo:
+                  type: "string"
+                  minLength: 1
+                  maxLength: 500
+                cantidad:
+                  type: "integer"
+                  minimum: 1
+                prioridad:
+                  type: "string"
+                  enum: ["NORMAL", "URGENTE"]
+      responses:
+        "200":
+          description: "Estado actualizado y cantidades conservadas."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/EstadoSolicitud"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/solicitudes/{folio}/cancelacion":
+    post:
+      operationId: "cancelarSolicitud"
+      tags: ["Solicitudes"]
+      summary: "CU-23 Cancelar el saldo de una solicitud"
+      description: "Conserva las entregas previas y libera las reservas abiertas. Requiere el permiso banco-sangre.solicitudes y pertenecer al módulo autenticado."
+      parameters:
+        - name: "folio"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            pattern: "^[Ss][Oo][Ll]-[0-9a-fA-F]{32}$"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: [idOperacionOrigen, motivo]
+              properties:
+                idOperacionOrigen:
+                  type: "string"
+                  format: "uuid"
+                motivo:
+                  type: "string"
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        "200":
+          description: "Estado actualizado y cantidades conservadas."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/EstadoSolicitud"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/entregas/{folioEntrega}":
+    get:
+      operationId: "consultarEntrega"
+      tags:
+        - "Entregas"
+      summary: "CU-27 Consultar el detalle autorizado de una entrega"
+      parameters:
+        -
+          name: "folioEntrega"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+      responses:
+        "200":
+          description: "Detalle de la salida registrada."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Entrega"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/entregas/{folioEntrega}/recepciones":
+    post:
+      operationId: "confirmarRecepcion"
+      tags:
+        - "Entregas"
+      summary: "CU-28 Confirmar recepción"
+      description: "Requiere banco-sangre.recepciones. Registra todas las unidades en una transacción y deja las omitidas como faltantes. Si falta alguna unidad, indica una observación."
+      parameters:
+        -
+          name: "folioEntrega"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Recepcion"
+      responses:
+        "200":
+          description: "Reenvío idéntico."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "201":
+          description: "Confirmación registrada."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/entregas/{folioEntrega}/unidades/{unidadUid}/destinos":
+    post:
+      operationId: "informarDestino"
+      tags:
+        - "Entregas"
+      summary: "CU-29 Informar el uso o destino de una unidad"
+      description: "El servicio receptor informa el destino. El catálogo de destinos y el responsable requieren acuerdo."
+      parameters:
+        -
+          name: "folioEntrega"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+        -
+          name: "unidadUid"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Destino"
+      responses:
+        "200":
+          description: "Reenvío idéntico."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "201":
+          description: "Destino informado registrado."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/entregas/{folioEntrega}/unidades/{unidadUid}/devoluciones":
+    post:
+      operationId: "solicitarDevolucion"
+      tags:
+        - "Entregas"
+      summary: "CU-30 Solicitar devolución de una unidad"
+      description: "Registra la intención de devolver. La recepción física se registra en Banco de Sangre. El iniciador externo queda por confirmar."
+      parameters:
+        -
+          name: "folioEntrega"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+        -
+          name: "unidadUid"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Devolucion"
+      responses:
+        "200":
+          description: "Reenvío idéntico."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "201":
+          description: "Devolución solicitada."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/v1/reportes-eventos":
+    post:
+      operationId: "reportarEvento"
+      tags:
+        - "Hemovigilancia"
+      summary: "CU-32 Reportar un posible evento adverso"
+      description: "Requiere banco-sangre.hemovigilancia. Registra un posible evento adverso. Las referencias aportadas deben corresponder al módulo emisor y ser consistentes entre sí."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ReporteEvento"
+      responses:
+        "200":
+          description: "Reenvío idéntico."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "201":
+          description: "Reporte recibido."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseOperacion"
+        "400":
+          "$ref": "#/components/responses/DatosInvalidos"
+        "401":
+          "$ref": "#/components/responses/SinAutenticacion"
+        "403":
+          "$ref": "#/components/responses/SinPermiso"
+        "404":
+          "$ref": "#/components/responses/NoEncontrado"
+        "409":
+          "$ref": "#/components/responses/Conflicto"
+        "429":
+          "$ref": "#/components/responses/Limite"
+        "503":
+          "$ref": "#/components/responses/Indisponible"
+  "/api/personal/sesion":
+    get:
+      operationId: "consultarSesionPersonal"
+      tags:
+        - "Almacén"
+      summary: "Consultar sesión de personal y token CSRF"
+      description: "Inicia sesión en /api/personal/inicio y consulta esta ruta en el mismo navegador."
+      security:
+        - SesionPersonal: []
+      responses:
+        "200":
+          description: "Sesión vigente. Copia tokenCsrf para las operaciones de escritura."
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["personalUuid", "roles", "capacidades", "tokenCsrf"]
+                properties:
+                  personalUuid: { type: "string", format: "uuid" }
+                  nombre: { type: ["string", "null"] }
+                  roles:
+                    type: "array"
+                    items: { type: "string" }
+                  capacidades:
+                    type: "array"
+                    items: { type: "string" }
+                  tokenCsrf: { type: "string" }
+        "401":
+          description: "Se requiere una sesión de personal de Banco de Sangre."
+        "403":
+          description: "El usuario o el origen de la solicitud no está autorizado."
+        "429":
+          description: "Se alcanzó el límite de peticiones."
+  "/api/personal/almacen/insumos/{clave}":
+    get:
+      operationId: "consultarExistenciasDeAlmacen"
+      tags:
+        - "Almacén"
+      summary: "CU-39 Consultar existencias de un insumo"
+      description: "Consulta por clave de Almacén con la unidad y la ubicación configuradas en el servidor. Requiere el permiso consultar-almacen."
+      security:
+        - SesionPersonal: []
+      parameters:
+        - name: "clave"
+          in: "path"
+          required: true
+          schema: { type: "string", minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
+          example: "BOL-RECOL-450"
+      responses:
+        "200":
+          description: "Existencias confirmadas, incluso cero, o consulta sin coincidencias."
+          content:
+            "application/json":
+              schema:
+                oneOf:
+                  - type: "object"
+                    required: ["estado", "disponibles", "unidadMedida"]
+                    properties:
+                      estado: { type: "integer", const: 0, description: "Confirmada." }
+                      disponibles: { type: "number", minimum: 0 }
+                      unidadMedida: { type: ["string", "null"] }
+                  - type: "object"
+                    required: ["estado"]
+                    properties:
+                      estado: { type: "string", const: "sinCoincidencias" }
+              examples:
+                Confirmada:
+                  value: { estado: 0, disponibles: 0, unidadMedida: null }
+                SinCoincidencias:
+                  value: { estado: "sinCoincidencias" }
+        "400":
+          description: "La clave del insumo es inválida."
+        "401":
+          description: "Se requiere una sesión de personal de Banco de Sangre."
+        "403":
+          description: "El usuario no tiene permiso para consultar Almacén o el origen no está autorizado."
+        "404":
+          description: "Almacén no encontró el insumo o la ruta no está habilitada."
+        "429":
+          description: "Se alcanzó el límite de peticiones."
+        "502":
+          description: "Almacén denegó la consulta."
+        "503":
+          description: "La consulta a Almacén no está disponible."
+  "/api/personal/almacen/borradores/{uid}":
+    put:
+      operationId: "guardarBorradorDeRequisicion"
+      tags:
+        - "Almacén"
+      summary: "CU-42 Guardar un borrador de requisición"
+      description: "Crea o edita un borrador local mientras siga editable. Requiere el permiso preparar-requisicion."
+      security:
+        - SesionPersonal: []
+          TokenCsrf: []
+      parameters:
+        - "$ref": "#/components/parameters/UidBorradorAlmacen"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["areaSolicitanteId", "partidas"]
+              properties:
+                areaSolicitanteId:
+                  type: "string"
+                  format: "uuid"
+                  description: "Usa el UUID de área habilitado por Almacén para el ambiente de pruebas."
+                prioridad:
+                  type: "string"
+                  enum: ["NORMAL", "URGENTE"]
+                  default: "NORMAL"
+                partidas:
+                  type: "array"
+                  minItems: 1
+                  maxItems: 50
+                  description: "Incluye cada clave una sola vez."
+                  items:
+                    type: "object"
+                    required: ["clave", "cantidad", "unidadBase"]
+                    properties:
+                      clave: { type: "string", minLength: 1, maxLength: 30 }
+                      cantidad: { type: "integer", minimum: 1 }
+                      unidadBase: { type: "string", minLength: 1, maxLength: 20 }
+            example:
+              areaSolicitanteId: "40000000-0000-4000-8000-000000000002"
+              prioridad: "NORMAL"
+              partidas:
+                - clave: "BOL-RECOL-450"
+                  cantidad: 20
+                  unidadBase: "PZA"
+      responses:
+        "200":
+          description: "Borrador guardado en Banco de Sangre. La requisición se envía al confirmarlo."
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["borradorId"]
+                properties:
+                  borradorId: { type: "string", format: "uuid" }
+        "400":
+          description: "Cuerpo inválido o encabezado CSRF ausente o inválido. El UUID de área del ejemplo es ficticio."
+        "401":
+          description: "Se requiere una sesión de personal de Banco de Sangre."
+        "403":
+          description: "El usuario no tiene permiso para preparar requisiciones o el origen no está autorizado."
+        "409":
+          description: "El borrador ya no es editable o existe un conflicto."
+        "429":
+          description: "Se alcanzó el límite de peticiones."
+        "503":
+          description: "La base de datos no está disponible."
+  "/api/personal/almacen/borradores/{uid}/confirmacion":
+    post:
+      operationId: "confirmarRequisicionDeAlmacen"
+      tags:
+        - "Almacén"
+      summary: "CU-42 Confirmar y enviar la requisición a Almacén"
+      description: >-
+        Congela el borrador y envía su contenido a Almacén.
+        Si el resultado queda pendiente, reintenta la confirmación con el mismo UID.
+        Un borrador registrado conserva el mismo ID y folio de Almacén.
+        Requiere el permiso confirmar-requisicion.
+      security:
+        - SesionPersonal: []
+          TokenCsrf: []
+      parameters:
+        - "$ref": "#/components/parameters/UidBorradorAlmacen"
+      responses:
+        "200":
+          description: "Requisición registrada. Devuelve el acuse de Almacén."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseRequisicionAlmacen"
+        "202":
+          description: "Confirmación pendiente. El borrador queda congelado para el reintento."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseRequisicionAlmacen"
+        "400":
+          description: "Datos de entrada inválidos o encabezado CSRF ausente o inválido."
+        "401":
+          description: "Se requiere una sesión de personal de Banco de Sangre."
+        "403":
+          description: "El usuario no tiene permiso para confirmar requisiciones o el origen no está autorizado."
+        "404":
+          description: "El borrador no existe o la ruta no está habilitada."
+        "409":
+          description: "La requisición requiere revisión o hay un conflicto con el borrador."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AcuseRequisicionAlmacen"
+            "application/problem+json":
+              schema:
+                type: "object"
+                properties:
+                  status: { type: "integer", const: 409 }
+                  title: { type: "string" }
+        "429":
+          description: "Se alcanzó el límite de peticiones."
+        "503":
+          description: "La base de datos no está disponible."
+components:
+  parameters:
+    UidBorradorAlmacen:
+      name: "uid"
+      in: "path"
+      required: true
+      description: "UUID del borrador. Conserva este valor entre el guardado y la confirmación."
+      schema: { type: "string", format: "uuid" }
+  securitySchemes:
+    ServicioBearer:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+      description: "Token de servicio RS256 emitido por SEG. Banco de Sangre identifica al módulo por el cliente y los claims firmados y aplica su matriz de permisos local."
+    SesionPersonal:
+      type: "apiKey"
+      in: "cookie"
+      name: "__Host-bs-personal"
+      description: >-
+        Cookie HttpOnly emitida al iniciar sesión con SEG.
+        En laboratorio HTTP local la cookie se llama bs-personal.
+        El navegador gestiona la cookie de sesión.
+    TokenCsrf:
+      type: "apiKey"
+      in: "header"
+      name: "X-BS-CSRF"
+      description: "En Authorize, introduce el tokenCsrf obtenido con GET /api/personal/sesion de esta misma sesión."
+  schemas:
+    AcuseRequisicionAlmacen:
+      type: "object"
+      required: ["borradorId", "estado", "almacenId", "folio"]
+      properties:
+        borradorId: { type: "string", format: "uuid" }
+        estado:
+          type: "integer"
+          enum: [0, 1, 2]
+          description: "0 = pendiente de confirmación, 1 = registrada, 2 = requiere revisión."
+        almacenId: { type: ["string", "null"], format: "uuid" }
+        folio: { type: ["string", "null"] }
+    Problema:
+      type: "object"
+      required:
+        - "status"
+        - "title"
+        - "codigo"
+      properties:
+        status:
+          type: "integer"
+          minimum: 400
+          maximum: 599
+        title:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        codigo:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        detail:
+          type: "string"
+        traceId:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+    Disponibilidad:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "componente"
+        - "disponibles"
+        - "consultadoEn"
+      properties:
+        componente:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        disponibles:
+          type: "integer"
+          minimum: 0
+        consultadoEn:
+          type: "string"
+          format: "date-time"
+    NuevaSolicitud:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "uidSolicitudOrigen"
+        - "uidPaciente"
+        - "componente"
+        - "cantidad"
+        - "prioridad"
+      properties:
+        uidSolicitudOrigen:
+          type: "string"
+          format: "uuid"
+        componente:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        cantidad:
+          type: "integer"
+          minimum: 1
+        prioridad:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        uidPaciente:
+          type: "string"
+          format: "uuid"
+        uidTriage:
+          type: "string"
+          format: "uuid"
+    NuevaSolicitudAdicional:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "uidSolicitudOrigen"
+        - "componente"
+        - "cantidad"
+        - "prioridad"
+      properties:
+        uidSolicitudOrigen:
+          type: "string"
+          format: "uuid"
+        componente:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        cantidad:
+          type: "integer"
+          minimum: 1
+        prioridad:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+    AcuseSolicitud:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "folio"
+        - "estado"
+      properties:
+        folio:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        estado:
+          const: "recibida"
+    AcuseAdicional:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "folio"
+        - "folioOriginal"
+        - "estado"
+      properties:
+        folio:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        folioOriginal:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        estado:
+          const: "recibida"
+    EstadoSolicitud:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "folio"
+        - "estado"
+        - "solicitadas"
+        - "reservadas"
+        - "entregadas"
+        - "pendientesDeEntrega"
+        - "canceladas"
+      properties:
+        folio:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        folioOriginal:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        estado:
+          type: "string"
+          enum:
+            - "recibida"
+            - "en_revision"
+            - "requiere_correccion"
+            - "rechazada"
+            - "en_atencion"
+            - "entregada"
+            - "cancelada"
+          description: "Catálogo propuesto. Los saldos indican avance parcial."
+        solicitadas:
+          type: "integer"
+          minimum: 1
+        reservadas:
+          type: "integer"
+          minimum: 0
+          description: "Unidades con reserva activa. Son parte de las pendientes de entrega."
+        entregadas:
+          type: "integer"
+          minimum: 0
+        pendientesDeEntrega:
+          type: "integer"
+          minimum: 0
+          description: "Cantidad solicitada menos entregada y cancelada. En una solicitud rechazada se reporta cero."
+        canceladas:
+          type: "integer"
+          minimum: 0
+        entregas:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Entrega"
+        motivo:
+          description: "Motivo registrado para el rechazo o la corrección requerida del folio."
+          type: "string"
+          minLength: 1
+          maxLength: 500
+    Entrega:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "folioEntrega"
+        - "folioSolicitud"
+        - "unidades"
+      properties:
+        folioEntrega:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        folioSolicitud:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        unidades:
+          type: "array"
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: "string"
+            format: "uuid"
+    Recepcion:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "idOperacionOrigen"
+        - "unidadesRecibidas"
+      properties:
+        idOperacionOrigen:
+          type: "string"
+          format: "uuid"
+        unidadesRecibidas:
+          type: "array"
+          maxItems: 50
+          uniqueItems: true
+          items:
+            type: "string"
+            format: "uuid"
+        observacion:
+          type: "string"
+          maxLength: 500
+    Destino:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "idOperacionOrigen"
+        - "destino"
+        - "informadoEn"
+      properties:
+        idOperacionOrigen:
+          type: "string"
+          format: "uuid"
+        destino:
+          type: "string"
+          const: "TRANSFUNDIDA"
+        informadoEn:
+          type: "string"
+          format: "date-time"
+          description: "Fecha UTC entre el despacho y la hora actual de SQL Server."
+    Devolucion:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "idOperacionOrigen"
+        - "motivo"
+      properties:
+        idOperacionOrigen:
+          type: "string"
+          format: "uuid"
+        motivo:
+          type: "string"
+          minLength: 1
+          maxLength: 500
+    ReporteEvento:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "idOperacionOrigen"
+        - "descripcion"
+      properties:
+        idOperacionOrigen:
+          type: "string"
+          format: "uuid"
+        folioEntrega:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        folioSolicitud:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+        unidadUid:
+          type: "string"
+          format: "uuid"
+        uidPaciente:
+          type: "string"
+          format: "uuid"
+        descripcion:
+          type: "string"
+          minLength: 1
+          maxLength: 2000
+    AcuseOperacion:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "idRegistro"
+      properties:
+        idRegistro:
+          type: "string"
+          format: "uuid"
+  responses:
+    DatosInvalidos:
+      description: "Datos inválidos o campos obligatorios ausentes."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    SinAutenticacion:
+      description: "Credenciales ausentes o inválidas."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    SinPermiso:
+      description: "El cliente no está autorizado para realizar esta operación."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    NoEncontrado:
+      description: "El recurso no existe o no es visible para el servicio autenticado."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    Conflicto:
+      description: "El estado o los identificadores de la operación entran en conflicto con el registro existente."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    Limite:
+      description: "Se alcanzó el límite de solicitudes."
+      headers:
+        Retry-After:
+          description: "Segundos de espera si el servidor puede determinarlos."
+          schema:
+            type: "integer"
+            minimum: 0
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"
+    Indisponible:
+      description: "La dependencia necesaria para responder está temporalmente indisponible."
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problema"

@@ -1,0 +1,25 @@
+<section aria-labelledby="titulo-laboratorio">
+  <div class="vista-cabecera"><h2 id="titulo-laboratorio">Laboratorio</h2></div>
+  @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (acuse()) { <p class="aviso" role="status">{{ acuse() }}</p> }
+  <h3>Registrar muestra</h3>
+  <form class="filtros" [formGroup]="muestra" (ngSubmit)="guardarMuestra()">
+    <label>Origen <select formControlName="origen"><option value="solicitud">Solicitud</option>
+      <option value="donacion">Donación</option><option value="unidad">Unidad</option></select></label>
+    <label>{{ muestra.controls.origen.value === "solicitud" ? "Folio o UID de la solicitud" : "UID de origen" }} <input formControlName="origenUid" maxlength="36" /></label>
+    <label>Tipo de muestra <input formControlName="tipo" maxlength="40" /></label>
+    <label>Recolección (hora local) <input type="datetime-local" formControlName="fecha" step="1" /></label>
+    <button type="submit" [disabled]="procesando()">Registrar muestra</button>
+  </form>
+  <h3>Registrar o corregir resultado</h3>
+  <form class="filtros" [formGroup]="analisis" (ngSubmit)="guardarResultado()">
+    <label>Muestra UID <input formControlName="uid" maxlength="36" /></label>
+    <label>Código de prueba <input formControlName="prueba" maxlength="40" /></label>
+    <label>Código de resultado <input formControlName="resultado" maxlength="40" /></label>
+    <label>Valor <input formControlName="valor" maxlength="200" /></label>
+    <label><input type="checkbox" formControlName="final" /> Resultado final</label>
+    <label>UID del resultado anterior (corrección) <input formControlName="sustituyeUid" maxlength="36" /></label>
+    <label>Motivo de corrección <input formControlName="motivo" maxlength="500" /></label>
+    <button type="submit" [disabled]="procesando()">Registrar resultado</button>
+  </form>
+</section>

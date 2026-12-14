@@ -1,0 +1,15 @@
+{
+  "/api/**": {
+    "target": "http://localhost:5080"
+  },
+  "/signin-oidc": {
+    "target": "http://localhost:5080"
+  },
+  "/signout-callback-oidc": {
+    "target": "http://localhost:5080"
+  },
+  "/ws/inventario": {
+    "target": "http://localhost:5081",
+    "ws": true
+  }
+}

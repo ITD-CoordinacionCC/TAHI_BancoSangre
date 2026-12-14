@@ -1,0 +1,914 @@
+openapi: 3.1.1
+info:
+  title: Recorridos de demostración de Banco de Sangre
+  version: 0.4.0
+  description: >-
+    Uso local exclusivo de Development con datos ficticios. Con SQL Server configurado,
+    donadores, inventario, solicitudes y suministro comparten la base primaria.
+    Los recorridos anteriores siguen disponibles en modo memoria sin conexión configurada.
+paths:
+  /api/demo/almacen/borradores/{uid}:
+    put:
+      summary: Guardar un borrador de requisición de insumos (CU-42 parcial)
+      description: >-
+        Solo demostración local con SQL. Guarda o edita el borrador y conserva la petición prevista;
+        no confirma ni envía la requisición a Almacén, ni valida que el área o las claves estén habilitadas.
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [areaSolicitanteId, partidas]
+              properties:
+                areaSolicitanteId: {type: string, format: uuid}
+                prioridad: {type: string, enum: [NORMAL, URGENTE], default: NORMAL}
+                partidas:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [clave, cantidad, unidadBase]
+                    properties:
+                      clave: {type: string, maxLength: 30}
+                      cantidad: {type: integer, minimum: 1}
+                      unidadBase: {type: string, maxLength: 20}
+      responses:
+        '200': {description: Borrador guardado o actualizado.}
+        '400': {description: Datos inválidos.}
+        '401': {description: Falta el operador simulado.}
+        '409': {description: El borrador ya está confirmado y no admite cambios.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/inventario/incidencias-conservacion:
+    post:
+      summary: Registrar incidencia de conservación y bloquear unidades identificadas
+      description: >-
+        Demostración local. Las unidades deben estar en la ubicación del equipo y quedar en revisión;
+        no se determina automáticamente la exposición ni se autoriza la liberación.
+      parameters:
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uid, equipoUid, tipo, descripcion, unidades]
+              properties:
+                uid: {type: string, format: uuid}
+                equipoUid: {type: string, format: uuid}
+                tipo: {type: string, enum: [TEMPERATURE, POWER_FAILURE, EQUIPMENT_FAILURE, SENSOR_FAILURE, OTHER]}
+                descripcion: {type: string, minLength: 1, maxLength: 500}
+                unidades: {type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: {type: string, format: uuid}}
+      responses:
+        '200': {description: Incidencia registrada o reintento idéntico.}
+        '400': {description: Datos inválidos.}
+        '401': {description: Falta el operador simulado.}
+        '404': {description: Equipo no encontrado o inactivo.}
+        '409': {description: UID reutilizado con otros datos o unidades fuera de la ubicación del equipo.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/inventario/incidencias-conservacion/{uid}:
+    get:
+      summary: Consultar una incidencia y su seguimiento
+      description: Devuelve unidades afectadas, bloqueos actuales y observaciones de contingencia registradas.
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      responses:
+        '200': {description: Detalle de la incidencia.}
+        '401': {description: Falta el operador simulado.}
+        '404': {description: No existe la incidencia.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/inventario/incidencias-conservacion/{uid}/contingencia:
+    post:
+      summary: Registrar observación manual de contingencia eléctrica
+      description: Registra respaldo y recuperación observados; no activa equipos ni libera unidades bloqueadas.
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operacionUid, estadoRespaldo, equipoRecuperado, notas]
+              properties:
+                operacionUid: {type: string, format: uuid}
+                estadoRespaldo: {type: string, enum: [ACTIVE, FAILED, UNKNOWN]}
+                equipoRecuperado: {type: boolean}
+                notas: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {description: Observación registrada o reintento idéntico.}
+        '400': {description: Datos inválidos.}
+        '401': {description: Falta el operador simulado.}
+        '404': {description: No existe la contingencia eléctrica.}
+        '409': {description: Identificador reutilizado con otros datos.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/inventario/demanda:
+    get:
+      summary: Consultar demanda por componente (CU-38)
+      description: >-
+        Para solicitudes recibidas en el periodo, muestra cantidades solicitadas y el estado actual de entregas y saldos.
+        Los saldos de solicitudes canceladas o rechazadas no cuentan como pendientes.
+      parameters:
+        - {name: desde, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: hasta, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      responses:
+        '200': {description: Conteos por componente; el inicio se incluye y el fin se excluye.}
+        '400': {description: Periodo inválido.}
+        '401': {description: Falta el operador simulado.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/entregas/{folioEntrega}/unidades/{unidadUid}/recepcion:
+    post:
+      summary: Confirmar la recepción de una unidad (CU-28)
+      description: >-
+        Disponible con SQL Server. El módulo simulado debe ser propietario de la entrega.
+        Un reintento idéntico conserva el UID del acuse. Una discrepancia requiere notas y deja la entrega con recepción parcial.
+      parameters:
+        - {name: folioEntrega, in: path, required: true, schema: {type: string}}
+        - {name: unidadUid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, enum: [urgencias, quirofano, piso-hospitalario]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idOperacionOrigen, resultado]
+              properties:
+                idOperacionOrigen: {type: string, format: uuid}
+                resultado: {type: string, enum: [RECEIVED, DAMAGED, MISSING, OTHER]}
+                notas: {type: [string, 'null'], maxLength: 500}
+      responses:
+        '201': {description: 'Recepción registrada. Devuelve {recepcionUid}.'}
+        '200': {description: 'Reintento idéntico. Devuelve el {recepcionUid} original.'}
+        '400': {description: Datos inválidos o falta el detalle de una discrepancia.}
+        '401': {description: Módulo simulado ausente o inválido.}
+        '404': {description: Entrega ajena o unidad inexistente en la entrega.}
+        '409': {description: Recepción previa incompatible o entrega cerrada.}
+        '429': {description: Límite de solicitudes excedido.}
+        '503': {description: Error de persistencia.}
+  /api/demo/entregas/{folioEntrega}/unidades/{unidadUid}/destinos:
+    post:
+      summary: Reportar una unidad transfundida (CU-29)
+      description: Demostración local con módulo simulado; aún no usa la autenticación real de servicios.
+      parameters:
+        - {name: folioEntrega, in: path, required: true, schema: {type: string}}
+        - {name: unidadUid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, enum: [urgencias, quirofano, piso-hospitalario]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idOperacionOrigen, destino, informadoEn]
+              properties:
+                idOperacionOrigen: {type: string, format: uuid}
+                destino: {type: string, const: TRANSFUNDIDA}
+                informadoEn: {type: string, format: date-time, description: Fecha UTC entre el despacho y la hora actual de SQL Server.}
+      responses:
+        '201': {description: Uso registrado; devuelve idRegistro.}
+        '200': {description: Reintento idéntico; devuelve el mismo idRegistro.}
+        '400': {description: Datos inválidos o fecha de destino fuera del intervalo permitido.}
+        '401': {description: Falta el módulo simulado.}
+        '404': {description: Entrega o unidad no encontrada para el módulo.}
+        '409': {description: Conflicto con datos previos o devolución.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/solicitudes/{folio}/entregas:
+    get:
+      summary: Consultar las entregas de una solicitud
+      description: Devuelve la misma lista de entregas que la consulta de estado por folio para el módulo propietario.
+      parameters:
+        - {name: folio, in: path, required: true, schema: {type: string}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, enum: [urgencias, quirofano, piso-hospitalario]}}
+      responses:
+        '200': {description: Entregas y unidades; puede ser una lista vacía.}
+        '400': {description: Folio inválido.}
+        '401': {description: Falta el módulo simulado.}
+        '404': {description: Solicitud no encontrada para el módulo.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/consumo:
+    get:
+      summary: Consultar consumo por módulo (CU-40)
+      description: Cuenta unidades entregadas, devueltas físicamente y reportadas como transfundidas en el periodo de cada evento.
+      parameters:
+        - {name: desde, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: hasta, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      responses:
+        '200': {description: Conteos por módulo; el inicio se incluye y el fin se excluye.}
+        '400': {description: Periodo inválido.}
+        '401': {description: Falta el operador simulado.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/entregas/{folioEntrega}/unidades/{unidadUid}/devoluciones:
+    post:
+      summary: Solicitar devolución de una unidad entregada (CU-30)
+      description: Disponible con SQL Server; el módulo simulado debe ser propietario de la entrega. No reincorpora ni libera la unidad.
+      parameters:
+        - {name: folioEntrega, in: path, required: true, schema: {type: string}}
+        - {name: unidadUid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, enum: [urgencias, quirofano, piso-hospitalario]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idOperacionOrigen, motivo]
+              properties:
+                idOperacionOrigen: {type: string, format: uuid}
+                motivo: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201': {description: Devolución solicitada; devuelve idRegistro.}
+        '200': {description: Reintento idéntico; devuelve el mismo idRegistro.}
+        '400': {description: Datos inválidos.}
+        '401': {description: Falta el módulo simulado.}
+        '404': {description: Entrega o unidad no encontrada para el módulo.}
+        '409': {description: Conflicto de datos o unidad no admisible.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/devoluciones/{uid}:
+    get:
+      summary: Consultar el seguimiento interno de una devolución (CU-31)
+      description: Disponible con SQL Server y operador simulado. Incluye motivo, recepción y resolución cuando esté registrada.
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      responses:
+        '200': {description: Detalle y estado de la devolución.}
+        '400': {description: UID inválido.}
+        '401': {description: Falta el operador simulado.}
+        '404': {description: Devolución inexistente.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/solicitudes/{folio}/liberaciones-anticipadas:
+    post:
+      summary: Solicitar liberación anticipada de demostración
+      description: Requiere activar las operaciones clínicas ficticias en desarrollo. El folio urgente pertenece a Urgencias.
+      parameters:
+        - {name: folio, in: path, required: true, schema: {type: string}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: medico-urgencias}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idOperacion, motivo, unidades]
+              properties:
+                idOperacion: {type: string, format: uuid}
+                motivo: {type: string, minLength: 1, maxLength: 500}
+                unidades:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  uniqueItems: true
+                  items: {type: string, format: uuid}
+      responses:
+        '201': {description: Solicitud de liberación pendiente de autorización.}
+        '200': {description: Reintento idéntico. Devuelve el mismo UID y el estado actual.}
+        '400': {description: Datos inválidos.}
+        '401': {description: Falta el médico simulado.}
+        '404': {description: Folio inexistente para Urgencias o ruta deshabilitada.}
+        '409': {description: Folio sin prioridad urgente, estado incompatible o conflicto de UID.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/liberaciones-anticipadas/{uid}:
+    get:
+      summary: Consultar el seguimiento de la liberación anticipada ficticia
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, enum: [medico-urgencias, banco-sangre]}}
+      responses:
+        '200': {description: Motivo, unidades, solicitante, autorizante, fechas y folio de entrega cuando exista.}
+        '400': {description: UID inválido.}
+        '401': {description: Falta el actor simulado.}
+        '404': {description: Liberación inexistente o ruta deshabilitada.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/liberaciones-anticipadas/{uid}/autorizacion:
+    post:
+      summary: Autorizar y despachar una liberación anticipada ficticia
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      responses:
+        '201': {description: Autorizada y despachada en una sola transacción.}
+        '200': {description: Autorización ya registrada. Conserva el folio de entrega.}
+        '400': {description: UID inválido.}
+        '401': {description: Falta el operador simulado.}
+        '404': {description: Liberación o unidad inexistente, o ruta deshabilitada.}
+        '409': {description: Estatus, saldo o elegibilidad incompatible.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/devoluciones/{uid}/resolucion:
+    post:
+      summary: Resolver una devolución físicamente recibida con las reglas ficticias
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idOperacion, disposicion, motivo]
+              properties:
+                idOperacion: {type: string, format: uuid}
+                disposicion: {type: string, enum: [REINCORPORAR, RECHAZAR, BAJA]}
+                motivo: {type: string, minLength: 1, maxLength: 500}
+                evidencia: {type: string, minLength: 1, maxLength: 500}
+              if:
+                properties:
+                  disposicion: {const: REINCORPORAR}
+              then:
+                required: [evidencia]
+      responses:
+        '201': {description: Resolución con responsable, fecha, motivo y evidencia.}
+        '200': {description: Reintento idéntico. Conserva la resolución registrada.}
+        '400': {description: Datos inválidos.}
+        '401': {description: Falta el operador simulado.}
+        '404': {description: Devolución inexistente o ruta deshabilitada.}
+        '409': {description: Disposición previa, unidad no elegible o devolución aún sin recibir.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/devoluciones/{uid}/recepcion:
+    post:
+      summary: Registrar recepción de devolución para revisión (CU-31 parcial)
+      description: Disponible con SQL Server y operador simulado. No autoriza la reincorporación ni la liberación.
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Servicio-Simulado, in: header, required: true, schema: {type: string, const: banco-sangre}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idOperacion, condicion]
+              properties:
+                idOperacion: {type: string, format: uuid}
+                condicion: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201': {description: Recepción registrada; queda en revisión.}
+        '200': {description: Reintento idéntico.}
+        '400': {description: Datos inválidos.}
+        '401': {description: Falta el operador simulado.}
+        '404': {description: Devolución inexistente.}
+        '409': {description: Estado o reintento en conflicto.}
+        '503': {description: Base de datos no disponible.}
+  /api/demo/donadores:
+    post:
+      summary: Registrar o localizar donador ficticio (CU-02)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [referencia, nombre]
+              properties:
+                referencia: {type: string, minLength: 1, maxLength: 64}
+                nombre: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '201': {description: Donador creado; Location apunta a su historial.}
+        '200': {description: Donador existente; conserva su UID.}
+        '400': {description: Entrada inválida.}
+        '409': {description: La referencia ya está asociada a otro nombre.}
+        '429': {description: Límite de solicitudes excedido.}
+  /api/demo/donadores/{uid}/historial:
+    get:
+      summary: Consultar historial de un donador ficticio (CU-03)
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200': {description: 'Donador e historial, que puede estar vacío.'}
+        '404': {description: Donador no encontrado.}
+        '429': {description: Límite de solicitudes excedido.}
+  /api/demo/donadores/{uid}/evaluaciones:
+    post:
+      summary: Registrar evaluación de un donador (CU-04)
+      description: Disponible con SQL Server. Motivo obligatorio al diferir o rechazar.
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: {type: string, enum: [ELIGIBLE, DEFERRED, INELIGIBLE]}
+                motivo: {type: [string, 'null'], maxLength: 500}
+      responses:
+        '201': {description: Evaluación creada. Devuelve evaluacionUid.}
+        '400': {description: Entrada inválida.}
+        '404': {description: Donador activo no encontrado.}
+        '429': {description: Límite de solicitudes excedido.}
+        '503': {description: Error de persistencia.}
+  /api/demo/donadores/{uid}/extracciones:
+    post:
+      summary: Registrar extracción de un donador (CU-05)
+      description: Disponible con SQL Server. Una extracción incompleta o detenida requiere incidencia y destino.
+      parameters:
+        - {name: uid, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [evaluacionUid, resultado, inicio, fin]
+              properties:
+                evaluacionUid: {type: string, format: uuid}
+                resultado: {type: string, enum: [COMPLETED, INCOMPLETE, STOPPED]}
+                inicio: {type: string, format: date-time}
+                fin: {type: string, format: date-time}
+                incidencia: {type: [string, 'null'], maxLength: 500}
+                destino: {type: [string, 'null'], maxLength: 500}
+      responses:
+        '201': {description: Extracción registrada. Devuelve extraccionUid.}
+        '400': {description: Entrada inválida.}
+        '409': {description: Evaluación no elegible para esta extracción o extracción ya registrada.}
+        '429': {description: Límite de solicitudes excedido.}
+        '503': {description: Error de persistencia.}
+  /api/demo/donadores/estadisticas:
+    get:
+      summary: Consultar estadísticas de donadores (CU-37)
+      description: Disponible con SQL Server. El inicio del periodo se incluye y el fin se excluye.
+      parameters:
+        - {name: desde, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: hasta, in: query, required: true, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: Totales del periodo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [donadoresUnicos, evaluaciones, donaciones]
+                properties:
+                  donadoresUnicos: {type: integer, format: int64, minimum: 0}
+                  evaluaciones: {type: integer, format: int64, minimum: 0}
+                  donaciones: {type: integer, format: int64, minimum: 0}
+        '400': {description: Periodo inválido.}
+        '429': {description: Límite de solicitudes excedido.}
+        '503': {description: Error de persistencia.}
+  /api/demo/inventario:
+    get:
+      summary: Consultar inventario ficticio (CU-15)
+      parameters:
+        - name: componente
+          in: query
+          schema: {type: string, minLength: 1, maxLength: 128}
+        - name: estado
+          in: query
+          schema:
+            type: string
+            enum: [disponible, reservada, bloqueada, pendienteLiberacion, entregada]
+      responses:
+        '200': {description: Unidades y conteos de los resultados filtrados.}
+        '400': {description: Filtro inválido.}
+        '429': {description: Límite de solicitudes excedido.}
+  /api/demo/solicitudes:
+    post:
+      summary: Registrar solicitud ficticia (CU-21)
+      description: La cabecera simula el módulo de origen y no proporciona autenticación real.
+      parameters:
+        - $ref: '#/components/parameters/ServicioSimulado'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uidSolicitudOrigen, uidPaciente, componente, cantidad, prioridad]
+              properties:
+                uidSolicitudOrigen: {type: string, format: uuid}
+                uidPaciente: {type: string, format: uuid}
+                componente: {type: string, minLength: 1, maxLength: 128}
+                cantidad: {type: integer, minimum: 1}
+                prioridad: {type: string, minLength: 1, maxLength: 128}
+                uidTriage: {type: [string, 'null'], format: uuid}
+      responses:
+        '201': {description: Solicitud recibida y folio creado.}
+        '200': {description: Reenvío idéntico; se devuelve el folio original.}
+        '400': {description: Entrada inválida.}
+        '401': {description: Cabecera de módulo simulado inválida o ausente.}
+        '409': {description: UID de origen usado con otros datos por el mismo módulo.}
+        '429': {description: Límite de solicitudes excedido.}
+  /api/demo/solicitudes/{folio}:
+    get:
+      summary: Consultar folio ficticio (CU-22)
+      parameters:
+        - $ref: '#/components/parameters/ServicioSimulado'
+        - name: folio
+          in: path
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '200':
+          description: Estado y cantidades de la solicitud.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EstadoSolicitud'}
+        '400': {description: Folio inválido.}
+        '401': {description: Cabecera de módulo simulado inválida o ausente.}
+        '404': {description: Folio inexistente o perteneciente a otro módulo simulado.}
+        '429': {description: Límite de solicitudes excedido.}
+  /api/demo/inventario/ingresos:
+    post:
+      summary: Registrar ingreso pendiente de liberación (CU-11)
+      description: >-
+        Usa el esquema IngresoSql con conexión SQL Server y la cabecera de operador banco-sangre.
+        Usa IngresoEnMemoria en el recorrido anterior de demostración.
+      operationId: registrarIngresoDemo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - $ref: '#/components/schemas/IngresoSql'
+                - $ref: '#/components/schemas/IngresoEnMemoria'
+      responses:
+        '201':
+          description: Unidad ingresada con estado pendienteLiberacion; Location apunta a la consulta de inventario.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uid, componente, estado, ubicacion, caducidad]
+                properties:
+                  uid: {type: string, format: uuid}
+                  componente: {type: string}
+                  estado: {type: string, const: pendienteLiberacion}
+                  ubicacion: {type: string}
+                  caducidad: {type: string, format: date-time}
+                  grupo: {$ref: '#/components/schemas/Grupo'}
+                  rh: {$ref: '#/components/schemas/Rh'}
+        '400':
+          description: Entrada inválida o incompleta.
+        '401':
+          description: Operador simulado ausente o inválido en modo SQL.
+        '409':
+          description: UID o número repetido, o referencias incompatibles con el ingreso en SQL.
+        '429':
+          description: Límite de solicitudes excedido.
+  /api/demo/disponibilidad:
+    get:
+      summary: Consultar disponibilidad vigente (CU-20)
+      parameters:
+      - {$ref: '#/components/parameters/ActorSimulado'}
+      - name: componente
+        in: query
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+      - name: grupo
+        in: query
+        required: false
+        schema: {$ref: '#/components/schemas/Grupo'}
+      - name: rh
+        in: query
+        required: false
+        schema: {$ref: '#/components/schemas/Rh'}
+      responses:
+        '200':
+          description: Conteo vigente por los filtros solicitados.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Disponibilidad'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '429': {$ref: '#/components/responses/Error429'}
+  /api/demo/solicitudes/{folio}/adicionales:
+    post:
+      summary: Registrar un pedido adicional (CU-41)
+      parameters:
+      - {$ref: '#/components/parameters/ServicioSimulado'}
+      - {$ref: '#/components/parameters/Folio'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NuevoAdicional'}
+      responses:
+        '201':
+          description: Adicional registrado.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AcuseAdicional'}
+          headers:
+            Location:
+              schema: {type: string, format: uri-reference}
+        '200':
+          description: Reenvío idéntico del adicional.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AcuseAdicional'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/Error429'}
+  /api/demo/entregas/{folioEntrega}:
+    get:
+      summary: Consultar una entrega del módulo (CU-27)
+      parameters:
+      - {$ref: '#/components/parameters/ServicioSimulado'}
+      - name: folioEntrega
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '200':
+          description: Detalle de la entrega.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Entrega'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '429': {$ref: '#/components/responses/Error429'}
+  /api/demo/suministro/unidades/{unidadUid}/liberacion:
+    post:
+      summary: Liberar una unidad (CU-10)
+      parameters:
+      - {$ref: '#/components/parameters/OperadorSimulado'}
+      - {$ref: '#/components/parameters/UnidadUid'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DatosLiberacion'}
+      responses:
+        '200':
+          description: Liberación registrada.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Liberacion'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/Error429'}
+  /api/demo/suministro/unidades/{unidadUid}/bloqueo:
+    post:
+      summary: Bloquear una unidad y cerrar su reserva (CU-09 y CU-14)
+      parameters:
+      - {$ref: '#/components/parameters/OperadorSimulado'}
+      - {$ref: '#/components/parameters/UnidadUid'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DatosBloqueo'}
+      responses:
+        '200':
+          description: Bloqueo registrado y folio afectado si había una reserva.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Bloqueo'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/Error429'}
+  /api/demo/suministro/solicitudes/{folio}/unidades/{unidadUid}/cruce:
+    post:
+      summary: Registrar cruce simulado (CU-25)
+      parameters:
+      - {$ref: '#/components/parameters/OperadorSimulado'}
+      - {$ref: '#/components/parameters/Folio'}
+      - {$ref: '#/components/parameters/UnidadUid'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Cruce'}
+      responses:
+        '200':
+          description: Resultado de cruce registrado.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cruce'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/Error429'}
+  /api/demo/suministro/solicitudes/{folio}/reservas/{unidadUid}:
+    post:
+      summary: Reservar una unidad (CU-26)
+      parameters:
+      - {$ref: '#/components/parameters/OperadorSimulado'}
+      - {$ref: '#/components/parameters/Folio'}
+      - {$ref: '#/components/parameters/UnidadUid'}
+      responses:
+        '200':
+          description: Estado de la solicitud con la reserva activa.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EstadoSolicitud'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/Error429'}
+    delete:
+      summary: Cerrar la reserva de una unidad (CU-26)
+      parameters:
+      - {$ref: '#/components/parameters/OperadorSimulado'}
+      - {$ref: '#/components/parameters/Folio'}
+      - {$ref: '#/components/parameters/UnidadUid'}
+      responses:
+        '200':
+          description: Estado de la solicitud sin la reserva cerrada.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EstadoSolicitud'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/Error429'}
+  /api/demo/suministro/solicitudes/{folio}/entregas:
+    post:
+      summary: Registrar despacho de unidades (CU-27)
+      parameters:
+      - {$ref: '#/components/parameters/OperadorSimulado'}
+      - {$ref: '#/components/parameters/Folio'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NuevaEntrega'}
+      responses:
+        '201':
+          description: Despacho registrado.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Entrega'}
+          headers:
+            Location:
+              schema: {type: string, format: uri-reference}
+        '200':
+          description: Reintento idéntico del despacho.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Entrega'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/Error429'}
+components:
+  parameters:
+    ServicioSimulado:
+      name: X-Servicio-Simulado
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: [urgencias, quirofano, piso-hospitalario]
+    OperadorSimulado:
+      name: X-Servicio-Simulado
+      in: header
+      required: true
+      schema: {type: string, const: banco-sangre}
+    ActorSimulado:
+      name: X-Servicio-Simulado
+      in: header
+      required: true
+      schema: {type: string, enum: [urgencias, quirofano, piso-hospitalario, banco-sangre]}
+    Folio:
+      name: folio
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128}
+    UnidadUid:
+      name: unidadUid
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  schemas:
+    IngresoSql:
+      type: object
+      required: [uid, donacionUid, numero, componente, variante, versionPolitica, ubicacionUid, caducidad]
+      properties:
+        uid: {type: string, format: uuid}
+        donacionUid: {type: string, format: uuid}
+        numero: {type: string, minLength: 1, maxLength: 60}
+        componente: {type: string, minLength: 1, maxLength: 40}
+        variante: {type: string, minLength: 1, maxLength: 60}
+        versionPolitica: {type: string, minLength: 1, maxLength: 30}
+        ubicacionUid: {type: string, format: uuid}
+        caducidad: {type: string, format: date-time}
+    IngresoEnMemoria:
+      type: object
+      required: [uid, componente, ubicacion, caducidad]
+      properties:
+        uid: {type: string, format: uuid}
+        componente: {type: string, minLength: 1, maxLength: 128}
+        ubicacion: {type: string, minLength: 1, maxLength: 128}
+        caducidad: {type: string, format: date-time}
+        grupo: {$ref: '#/components/schemas/Grupo'}
+        rh: {$ref: '#/components/schemas/Rh'}
+    Grupo: {type: string, enum: [A, B, AB, O]}
+    Rh: {type: string, enum: [POSITIVO, NEGATIVO]}
+    Disponibilidad:
+      type: object
+      required: [componente, disponibles, consultadoEn]
+      properties:
+        componente: {type: string, minLength: 1, maxLength: 128}
+        disponibles: {type: integer, minimum: 0}
+        consultadoEn: {type: string, format: date-time}
+    NuevoAdicional:
+      type: object
+      required: [uidSolicitudOrigen, componente, cantidad, prioridad]
+      properties:
+        uidSolicitudOrigen: {type: string, format: uuid}
+        componente: {type: string, minLength: 1, maxLength: 128}
+        cantidad: {type: integer, minimum: 1}
+        prioridad: {type: string, minLength: 1, maxLength: 128}
+    AcuseAdicional:
+      type: object
+      required: [folio, folioOriginal, estado]
+      properties:
+        folio: {type: string, minLength: 1, maxLength: 128}
+        folioOriginal: {type: string, minLength: 1, maxLength: 128}
+        estado: {type: string, const: recibida}
+    EstadoSolicitud:
+      type: object
+      required: [folio, estado, solicitadas, reservadas, entregadas, pendientesDeEntrega, canceladas]
+      properties:
+        folio: {type: string, minLength: 1, maxLength: 128}
+        estado: {type: string, enum: [recibida, en_revision, requiere_correccion, en_atencion, entregada, rechazada, cancelada]}
+        solicitadas: {type: integer, minimum: 1}
+        reservadas: {type: integer, minimum: 0}
+        entregadas: {type: integer, minimum: 0}
+        pendientesDeEntrega: {type: integer, minimum: 0}
+        canceladas: {type: integer, minimum: 0}
+        folioOriginal: {type: string, minLength: 1, maxLength: 128}
+        motivo: {type: string, minLength: 1, maxLength: 500, description: Motivo registrado del rechazo o corrección requerida.}
+        entregas:
+          description: Presente al consultar un folio. Incluye solo las entregas de ese folio.
+          type: array
+          items: {$ref: '#/components/schemas/Entrega'}
+    DatosLiberacion:
+      type: object
+      required: [responsable]
+      properties:
+        responsable: {type: string, minLength: 1, maxLength: 128}
+    Liberacion:
+      type: object
+      required: [unidadUid, responsable, liberadaEn]
+      properties:
+        unidadUid: {type: string, format: uuid}
+        responsable: {type: string, minLength: 1, maxLength: 128}
+        liberadaEn: {type: string, format: date-time}
+    DatosBloqueo:
+      type: object
+      required: [motivo]
+      properties:
+        motivo: {type: string, minLength: 1, maxLength: 128}
+    Bloqueo:
+      type: object
+      required: [unidadUid, motivo, folioAfectado]
+      properties:
+        unidadUid: {type: string, format: uuid}
+        motivo: {type: string, minLength: 1, maxLength: 128}
+        folioAfectado: {type: [string, 'null']}
+    Cruce:
+      type: object
+      required: [uidMuestra, compatible, responsable]
+      properties:
+        uidMuestra: {type: string, format: uuid}
+        compatible: {type: boolean}
+        responsable: {type: string, minLength: 1, maxLength: 128}
+    NuevaEntrega:
+      type: object
+      required: [uidOperacionOrigen, unidades]
+      properties:
+        uidOperacionOrigen: {type: string, format: uuid}
+        unidades: {type: array, minItems: 1, uniqueItems: true, items: {type: string, format: uuid}}
+    Entrega:
+      type: object
+      required: [folioEntrega, folioSolicitud, unidades]
+      properties:
+        folioEntrega: {type: string, minLength: 1, maxLength: 128}
+        folioSolicitud: {type: string, minLength: 1, maxLength: 128}
+        unidades: {type: array, minItems: 1, uniqueItems: true, items: {type: string, format: uuid}}
+  responses:
+    Error400: {description: Entrada inválida.}
+    Error401: {description: Cabecera de servicio simulado inválida o ausente.}
+    Error403: {description: Se requiere el operador simulado de Banco de Sangre.}
+    Error404: {description: Recurso inexistente o ajeno al módulo simulado.}
+    Error409: {description: Operación en conflicto con el estado o con los datos previamente registrados.}
+    Error429: {description: Límite de solicitudes excedido.}

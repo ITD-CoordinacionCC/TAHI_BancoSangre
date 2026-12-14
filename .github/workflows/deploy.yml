@@ -1,0 +1,39 @@
+# ==========================================================================
+#  Pieza: DEPLOY  (.github/workflows/deploy.yml)  -> reutilizable
+#  Publica el API .NET y sube el resultado como artefacto.
+#  Ajusta "TAHI_BancoSangre" si tu proyecto de arranque se llama distinto.
+# ==========================================================================
+name: TAHI_BancoSangre
+
+on:
+  workflow_call:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revision de codigo
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publicar API (.NET)
+        run: dotnet publish ./TAHI_BancoSangre/TAHI_BancoSangre.csproj --configuration Release -o ./publish
+
+      - name: Publicar servicio WebSocket (.NET)
+        run: dotnet publish ./TAHI_BancoSangre.Avisos/TAHI_BancoSangre.Avisos.csproj --configuration Release -o ./publish-avisos
+
+      - name: Subir artefacto de avisos
+        uses: actions/upload-artifact@v6
+        with:
+          name: tahi-bancosangre-avisos
+          path: ./publish-avisos
+
+      - name: Subir artefacto publicado
+        uses: actions/upload-artifact@v6
+        with:
+          name: tahi-bancosangre-publish
+          path: ./publish

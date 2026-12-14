@@ -1,0 +1,40 @@
+<section aria-labelledby="titulo-liberacion-urgente">
+  <div class="vista-cabecera"><h2 id="titulo-liberacion-urgente">Liberación anticipada</h2></div>
+  @if (operacion.error()) { <p class="aviso-error" role="alert">{{ operacion.error() }}</p> }
+  @if (operacion.mensaje()) { <p class="aviso" role="status">{{ operacion.mensaje() }}</p> }
+  @if (operacion.puede('solicitar-liberacion-urgente')) {
+    <h3>Solicitar liberación</h3>
+    <form [formGroup]="solicitud" (ngSubmit)="solicitar()">
+      <label>Folio de urgencia <input formControlName="folio" maxlength="80" /></label>
+      <label>Motivo <textarea formControlName="motivo" maxlength="500"></textarea></label>
+      <label>UID de unidades <textarea formControlName="unidades" maxlength="1900"></textarea></label>
+      <button type="submit" [disabled]="operacion.procesando()">Registrar solicitud</button>
+    </form>
+  }
+  <h3>Consultar liberación</h3>
+  <form (submit)="$event.preventDefault(); consultar()" class="filtros">
+    <label>UID de liberación <input [formControl]="consulta" maxlength="36" /></label>
+    <button type="submit" [disabled]="operacion.procesando()">Consultar</button>
+  </form>
+  @if (detalle(); as dato) {
+    <dl><dt>Solicitud</dt><dd>{{ dato.folioSolicitud }}</dd>
+      <dt>Estado</dt><dd>{{ dato.estado }}</dd><dt>Motivo</dt><dd>{{ dato.motivo }}</dd>
+      @if (dato.folioEntrega) { <dt>Folio de entrega</dt><dd>{{ dato.folioEntrega }}</dd> }
+      @if (dato.versionReglas) { <dt>Protocolo</dt><dd>{{ dato.versionReglas }}</dd> }
+    </dl>
+    <ul aria-label="Unidades">
+      @for (uid of dato.unidades; track uid) {
+        <li>{{ uid }}
+          @if (dato.unidadesConCrucePendiente?.includes(uid)) {
+            @if (operacion.puede('registrar-cruce')) {
+              <a routerLink="/personal/suministro" [queryParams]="{ folio: dato.folioSolicitud, unidad: uid, seguimiento: 1 }">Registrar cruce posterior</a>
+            } @else { <span>Cruce pendiente</span> }
+          }
+        </li>
+      }
+    </ul>
+    @if (operacion.puede('autorizar-liberacion-urgente') && dato.estado === 'pendiente_autorizacion') {
+      <button type="button" (click)="autorizar()" [disabled]="operacion.procesando()">Autorizar despacho con cruce pendiente</button>
+    }
+  }
+</section>

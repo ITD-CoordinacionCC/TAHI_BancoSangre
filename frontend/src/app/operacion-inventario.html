@@ -1,0 +1,46 @@
+<section aria-labelledby="titulo-operaciones">
+  <div class="vista-cabecera"><h2 id="titulo-operaciones">Operaciones de inventario</h2>
+    <p>Registra traslados, bajas y conciliaciones. La API valida las condiciones de cada operación.</p></div>
+  <p>Conserva el UID de operación y los mismos datos si necesitas reintentar. Usa un UID nuevo únicamente para una operación diferente.</p>
+  @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (mensaje()) { <p class="aviso" role="status">{{ mensaje() }}</p> }
+  @if (procesando()) { <p role="status">Procesando…</p> }
+  <h3>Trasladar una unidad</h3>
+  <form [formGroup]="traslado" (ngSubmit)="guardarTraslado()">
+    <fieldset [disabled]="procesando()"><legend>Datos de traslado</legend><div class="filtros">
+      <label>Unidad UID <input formControlName="unidad" maxlength="36" /></label>
+      <label>Ubicación de origen UID <input formControlName="origen" maxlength="36" /></label>
+      <label>Ubicación de destino UID <input formControlName="destino" maxlength="36" /></label>
+      <label>Operación UID <input formControlName="operacion" maxlength="36" /></label>
+      <label>Motivo <input formControlName="motivo" maxlength="500" /></label>
+      <button type="submit">Registrar traslado</button><button type="button" (click)="nuevo('traslado')">Nuevo UID</button>
+    </div></fieldset>
+  </form>
+  <h3>Dar de baja una unidad</h3>
+  <form [formGroup]="baja" (ngSubmit)="guardarBaja()">
+    <fieldset [disabled]="procesando()"><legend>Datos de baja</legend><div class="filtros">
+      <label>Unidad UID <input formControlName="unidad" maxlength="36" /></label>
+      <label>Operación UID <input formControlName="operacion" maxlength="36" /></label>
+      <label>Motivo <input formControlName="motivo" maxlength="500" /></label>
+      <label>Destino <input formControlName="destino" maxlength="120" /></label>
+      <button type="submit">Registrar baja</button><button type="button" (click)="nuevo('baja')">Nuevo UID</button>
+    </div></fieldset>
+  </form>
+  <h3>Conciliar inventario</h3>
+  <p>Indica los UID observados físicamente, uno por línea o separados por coma. Una lista vacía registra un conteo de cero.</p>
+  <form [formGroup]="conteo" (ngSubmit)="guardarConteo()">
+    <fieldset [disabled]="procesando()"><legend>Datos de conciliación</legend><div class="filtros">
+      <label>Ubicación UID <input formControlName="ubicacion" maxlength="36" /></label>
+      <label>Operación UID <input formControlName="operacion" maxlength="36" /></label>
+      <label>Motivo <input formControlName="motivo" maxlength="500" /></label>
+    </div><label>Unidades observadas <textarea formControlName="unidades" rows="5" maxlength="19000"></textarea></label>
+      <p><button type="submit">Registrar conciliación</button> <button type="button" (click)="nuevo('conteo')">Nuevo UID</button></p>
+    </fieldset>
+  </form>
+  @if (conciliacion(); as resultado) {
+    <h3>Resultado de la conciliación</h3>
+    <p>Faltantes: {{ resultado.faltantes.length }}. Sobrantes: {{ resultado.sobrantes.length }}.</p>
+    @if (resultado.faltantes.length) { <p>UID faltantes:</p><ul>@for (uid of resultado.faltantes; track uid) { <li>{{ uid }}</li> }</ul> }
+    @if (resultado.sobrantes.length) { <p>UID sobrantes:</p><ul>@for (uid of resultado.sobrantes; track uid) { <li>{{ uid }}</li> }</ul> }
+  }
+</section>

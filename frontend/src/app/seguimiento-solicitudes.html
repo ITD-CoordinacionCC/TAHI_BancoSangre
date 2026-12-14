@@ -1,0 +1,71 @@
+<section aria-labelledby="titulo-seguimiento">
+  <div class="vista-cabecera">
+    <h2 id="titulo-seguimiento">Seguimiento de solicitudes</h2>
+  </div>
+
+  <form class="filtros" [formGroup]="formulario" (ngSubmit)="consultar()" novalidate>
+    <label>
+      Módulo simulado
+      <select formControlName="modulo">
+        @for (modulo of modulos; track modulo.codigo) {
+          <option [value]="modulo.codigo">{{ modulo.nombre }}</option>
+        }
+      </select>
+    </label>
+    <label>
+      Folio de solicitud
+      <input formControlName="folio" type="text" maxlength="64" autocomplete="off" spellcheck="false"
+        placeholder="SOL-…" [attr.aria-invalid]="folioInvalido()"
+        [attr.aria-describedby]="folioInvalido() ? 'folio-invalido' : null" />
+    </label>
+    <button type="submit">Consultar folio</button>
+  </form>
+  @if (folioInvalido()) {
+    <p class="aviso-error" id="folio-invalido" role="alert">Escribe el folio SOL- seguido de 32 caracteres hexadecimales.</p>
+  }
+  @let consulta = resultado();
+  @switch (consulta.estado) {
+    @case ('consultando') { <p role="status">Consultando solicitud…</p> }
+    @case ('error') { <p role="alert" class="aviso-error">{{ consulta.mensaje }}</p> }
+    @case ('listo') {
+      @let solicitud = consulta.solicitud;
+      <article class="resultado" aria-labelledby="folio-consultado">
+        <div class="vista-cabecera">
+          <div>
+            <p class="texto-secundario">{{ moduloLegible(consulta.modulo) }}</p>
+            <h3 id="folio-consultado" class="folio">{{ solicitud.folio }}</h3>
+          </div>
+          <span class="estado-unidad">{{ estadoLegible(solicitud.estado) }}</span>
+        </div>
+        @if (solicitud.folioOriginal) {
+          <p>Folio original <span class="folio">{{ solicitud.folioOriginal }}</span></p>
+        }
+        @if (solicitud.motivo) {
+          <p class="aviso"><strong>Motivo</strong> {{ solicitud.motivo }}</p>
+        }
+        <dl class="metricas" aria-label="Cantidades de la solicitud">
+          <div><dt>Solicitadas</dt><dd>{{ solicitud.solicitadas }}</dd></div>
+          <div><dt>Reservadas</dt><dd>{{ solicitud.reservadas }}</dd></div>
+          <div><dt>Entregadas</dt><dd>{{ solicitud.entregadas }}</dd></div>
+          <div><dt>Pendientes</dt><dd>{{ solicitud.pendientesDeEntrega }}</dd></div>
+          <div><dt>Canceladas</dt><dd>{{ solicitud.canceladas }}</dd></div>
+        </dl>
+        <h4>Entregas registradas</h4>
+        @if (solicitud.entregas?.length) {
+          <ul class="entregas">
+            @for (entrega of solicitud.entregas; track entrega.folioEntrega) {
+              <li>
+                <strong class="folio">{{ entrega.folioEntrega }}</strong>
+                <ul class="unidades-entrega" aria-label="Unidades de la entrega">
+                  @for (unidad of entrega.unidades; track unidad) { <li class="folio">{{ unidad }}</li> }
+                </ul>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="texto-secundario">Sin entregas registradas.</p>
+        }
+      </article>
+    }
+  }
+</section>

@@ -1,0 +1,51 @@
+<section aria-labelledby="titulo-operaciones-clinicas">
+  <div class="vista-cabecera"><h2 id="titulo-operaciones-clinicas">Devoluciones y hemovigilancia</h2></div>
+  @if (operacion.error()) { <p class="aviso-error" role="alert">{{ operacion.error() }}</p> }
+  @if (operacion.mensaje()) { <p class="aviso" role="status">{{ operacion.mensaje() }}</p> }
+  @if (operacion.puede('recibir-devoluciones') || operacion.puede('resolver-devoluciones')) {
+    <h3>Consultar devolución</h3>
+    <form [formGroup]="devolucion" (ngSubmit)="recibir()">
+      <div class="filtros">
+        <label>UID de devolución <input formControlName="uid" maxlength="36" /></label>
+        <button type="button" (click)="consultar()" [disabled]="operacion.procesando()">Consultar devolución</button>
+      </div>
+      @if (detalle(); as dato) {
+        <dl><dt>Entrega</dt><dd>{{ dato.folioEntrega }}</dd><dt>Unidad</dt><dd>{{ dato.unidadUid }}</dd>
+          <dt>Estado</dt><dd>{{ dato.estado }}</dd><dt>Motivo</dt><dd>{{ dato.motivo }}</dd>
+          @if (dato.condicionObservada) { <dt>Condición observada</dt><dd>{{ dato.condicionObservada }}</dd> }</dl>
+      }
+      @if (operacion.puede('recibir-devoluciones')) {
+        <label>Condición al recibir <textarea formControlName="condicion" maxlength="500"></textarea></label>
+        <button type="submit" [disabled]="operacion.procesando()">Registrar recepción</button>
+      }
+    </form>
+    @if (operacion.puede('resolver-devoluciones') && detalle()?.estado === 'recibida_en_revision') {
+      <h3>Resolver devolución</h3>
+      <form [formGroup]="disposicion" (ngSubmit)="resolver()">
+        <label>Disposición <select formControlName="decision"><option value="">Seleccionar</option>
+          <option value="REINCORPORAR">Reincorporar</option><option value="RECHAZAR">Rechazar</option><option value="BAJA">Dar de baja</option>
+        </select></label>
+        <label>Motivo <textarea formControlName="motivo" maxlength="500"></textarea></label>
+        <label>Evidencia <textarea formControlName="evidencia" maxlength="500"></textarea></label>
+        <button type="submit" [disabled]="operacion.procesando()">Registrar resolución</button>
+      </form>
+    }
+  }
+  @if (operacion.puede('hemovigilancia')) {
+    <h3>Registrar seguimiento</h3>
+    <form [formGroup]="seguimiento" (ngSubmit)="seguir()">
+      <label>UID del reporte <input formControlName="uid" maxlength="36" /></label>
+      <label>Hallazgos <textarea formControlName="hallazgos" maxlength="2000"></textarea></label>
+      <label>Acciones <textarea formControlName="acciones" maxlength="2000"></textarea></label>
+      <label>UID de unidades separados por espacios o comas <textarea formControlName="unidades" maxlength="1900"></textarea></label>
+      <label><input type="checkbox" formControlName="pendiente" /> Quedan acciones pendientes</label>
+      <button type="submit" [disabled]="operacion.procesando()">Registrar seguimiento</button>
+    </form>
+    <h3>Cerrar reporte</h3>
+    <form [formGroup]="cierre" (ngSubmit)="cerrar()">
+      <label>UID del reporte <input formControlName="uid" maxlength="36" /></label>
+      <label>Resolución <textarea formControlName="resolucion" maxlength="2000"></textarea></label>
+      <button type="submit" [disabled]="operacion.procesando()">Cerrar reporte</button>
+    </form>
+  }
+</section>

@@ -1,0 +1,24 @@
+USE [BancoSangreDb];
+GO
+SET XACT_ABORT ON;
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET ARITHABORT ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET NUMERIC_ROUNDABORT OFF;
+GO
+BEGIN TRANSACTION;
+
+IF COL_LENGTH(N'don.Donor', N'RegistrationReference') IS NULL
+BEGIN
+    ALTER TABLE don.Donor ALTER COLUMN GivenNames nvarchar(128) NOT NULL;
+    ALTER TABLE don.Donor ALTER COLUMN FamilyName1 nvarchar(80) NULL;
+    ALTER TABLE don.Donor ADD RegistrationReference nvarchar(64) COLLATE Latin1_General_100_BIN2 NULL;
+    EXEC(N'CREATE UNIQUE INDEX UX_Donor_RegistrationReference ON don.Donor(RegistrationReference)
+        WHERE RegistrationReference IS NOT NULL;');
+END;
+
+COMMIT TRANSACTION;
+GO

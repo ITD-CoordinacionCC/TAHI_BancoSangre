@@ -1,0 +1,37 @@
+<section aria-labelledby="titulo-trazabilidad">
+  <div class="vista-cabecera"><h2 id="titulo-trazabilidad">Trazabilidad de unidades</h2>
+    <p>Consulta los movimientos y el destino registrado de una unidad.</p></div>
+  <form class="filtros" [formGroup]="formulario" (ngSubmit)="consultar()">
+    <label for="unidad-trazabilidad">UID de la unidad</label>
+    <input id="unidad-trazabilidad" formControlName="uid" maxlength="36" autocomplete="off" />
+    <button type="submit" [disabled]="consultando()">Consultar</button>
+  </form>
+  @if (consultando()) { <p role="status">Consultando trazabilidad…</p> }
+  @if (error()) { <p class="aviso-error" role="alert">{{ error() }}</p> }
+  @if (detalle(); as unidad) {
+    <dl class="metricas"><div><dt>Unidad</dt><dd>{{ unidad.unidadUid }}</dd></div>
+      <div><dt>Estado</dt><dd>{{ unidad.estado }}</dd></div>
+      <div><dt>Donación UID</dt><dd>{{ unidad.donacionUid ?? 'No registrada' }}</dd></div></dl>
+    <h3>Movimientos</h3>
+    @if (unidad.movimientos.length === 0) { <p>No hay movimientos registrados.</p> }
+    @else {
+      <div class="tabla-scroll" tabindex="0" role="region" aria-label="Movimientos de la unidad"><table>
+        <thead><tr><th>Fecha (UTC)</th><th>Movimiento</th><th>Origen UID</th><th>Destino UID</th><th>Responsable UID</th><th>Motivo</th></tr></thead>
+        <tbody>@for (movimiento of unidad.movimientos; track $index) {
+          <tr><td>{{ movimiento.fechaUtc | date:'dd/MM/yyyy HH:mm':'UTC' }}</td><td>{{ movimiento.tipo }}</td>
+            <td>{{ movimiento.origenUid ?? '—' }}</td><td>{{ movimiento.destinoUid }}</td>
+            <td>{{ movimiento.responsableUid }}</td><td>{{ movimiento.motivo ?? '—' }}</td></tr>
+        }</tbody></table></div>
+    }
+    <h3>Entregas y destino</h3>
+    @if (unidad.destinos.length === 0) { <p>No hay entregas registradas.</p> }
+    @else {
+      <div class="tabla-scroll" tabindex="0" role="region" aria-label="Entregas de la unidad"><table>
+        <thead><tr><th>Folio</th><th>Entrega UID</th><th>Destino</th><th>Fecha (UTC)</th></tr></thead>
+        <tbody>@for (destino of unidad.destinos; track $index) {
+          <tr><td>{{ destino.folio }}</td><td>{{ destino.entregaUid }}</td><td>{{ destino.destino ?? 'Sin reportar' }}</td>
+            <td>{{ destino.fechaUtc | date:'dd/MM/yyyy HH:mm':'UTC' }}</td></tr>
+        }</tbody></table></div>
+    }
+  }
+</section>
